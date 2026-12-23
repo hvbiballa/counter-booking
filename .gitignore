@@ -1,0 +1,45 @@
+# Settings with passwords
+.env
+.env.*
+!.env.example
+tests/.env.test
+
+# Uploaded files (IC copies, receipts, photos), backups and logs: customer data, never commit
+/storage/*
+!/storage/.htaccess
+*.log
+error_log
+
+# Database exports. Only the table definitions and upgrades belong in git.
+*.sql
+!/database/schema.sql
+!/database/migrate-*.sql
+!/tests/fixtures/*.sql
+*.sql.gz
+*.sqlite
+*.csv
+*.xlsx
+/database/test-logins.txt
+
+# Keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Archives and downloaded programs
+*.zip
+*.tar
+*.tar.gz
+*.rar
+*.exe
+
+# Tools and editors
+/vendor/
+/node_modules/
+.idea/
+.vscode/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini
