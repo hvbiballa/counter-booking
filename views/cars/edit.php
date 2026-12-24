@@ -50,6 +50,21 @@ require APP_ROOT . '/views/layout/header.php';
                     </select>
                     <div class="form-text">Maintenance and retired cars cannot be booked.</div>
                 </div>
+                <?php if (count($groups) > 1): ?>
+                <div class="col-sm-6">
+                    <label class="form-label" for="price_group_id">Price group</label>
+                    <select class="form-select" id="price_group_id" name="price_group_id">
+                        <?php foreach ($groups as $g): ?><option value="<?= (int) $g['id'] ?>" <?= (int) $car['price_group_id'] === (int) $g['id'] ? 'selected' : '' ?>><?= e($g['name']) ?></option><?php endforeach; ?>
+                    </select>
+                    <div class="form-text">Counts for new bookings. Set the prices under <a href="<?= e(url('pricing/index.php')) ?>">Pricing</a>.</div>
+                </div>
+                <?php endif; ?>
+                <?php if (locations_on()): ?>
+                <div class="col-sm-6">
+                    <?= place_field('place', 'Car is at', $car['place'] ?: place_default()) ?>
+                    <div class="form-text">Follows each return by itself. Change it when you move the car.</div>
+                </div>
+                <?php endif; ?>
                 <div class="col-6">
                     <label class="form-label" for="road_tax_expiry">Road tax expiry <span class="text-body-secondary">(optional)</span></label>
                     <input class="form-control" type="date" id="road_tax_expiry" name="road_tax_expiry" value="<?= e((string) $car['road_tax_expiry']) ?>">

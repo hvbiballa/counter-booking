@@ -59,8 +59,9 @@ function online_free_cars(string $pickup, string $returnAt, bool $staff = false)
 {
     $busy = busy_car_ids($pickup, $returnAt, 0, $staff ? 0 : rental_gap_minutes(), !$staff);
     return array_values(array_filter(
-        q("SELECT id, nickname, plate_no, model, year, photo FROM cars WHERE status = 'active' ORDER BY nickname")->fetchAll(),
+        q("SELECT id, nickname, plate_no, model, year, photo, price_group_id, place FROM cars WHERE status = 'active' ORDER BY nickname")->fetchAll(),
         fn($c) => !in_array((int) $c['id'], $busy, true)
+            && ($staff || (strtotime($returnAt) - strtotime($pickup)) / 3600 >= min_rental_hours(price_tiers((int) $c['price_group_id']))) // the car's own shortest rental
     ));
 }
 
@@ -165,9 +166,10 @@ function online_review_notes(array $r, ?array $customer, string $match): array
 /**
  * Create the booking for a request (on staff approval, or straight away for a verified customer).
  * Creates the customer when new, links documents. Must run inside a transaction.
+ * $priceGroup: use this group's prices instead of the car's own (staff gave another car at the price the customer saw).
  * Returns [booking id, null] or [null, error message].
  */
-function online_make_booking(array $r, int $carId, ?int $userId, bool $needsReview): array
+function online_make_booking(array $r, int $carId, ?int $userId, bool $needsReview, ?int $priceGroup = null): array
 {
     q('SELECT id FROM cars WHERE id = ? FOR UPDATE', [$carId]);
     lock_promo((string) $r['promo_code']);
@@ -201,27 +203,28 @@ function online_make_booking(array $r, int $carId, ?int $userId, bool $needsRevi
     // A newer licence expiry from the request replaces an older one.
     q('UPDATE customers SET license_expiry = ? WHERE id = ? AND license_expiry < ?', [$r['license_expiry'], $customerId, $r['license_expiry']]);
 
-    $quote = build_quote([
+    $ask = [
         'customer_id' => $customerId, 'car_id' => $carId, 'pickup_at' => $r['pickup_at'], 'hours' => (int) $r['duration_hours'],
-        'promo_code' => (string) $r['promo_code'], 'booking_id' => 0, 'strict_gap' => $userId === null,
-    ]);
+        'promo_code' => (string) $r['promo_code'], 'booking_id' => 0, 'strict_gap' => $userId === null, 'price_group_id' => $priceGroup,
+        'pickup_place' => (string) ($r['pickup_place'] ?? ''), 'return_place' => (string) ($r['return_place'] ?? ''),
+    ];
+    $quote = build_quote($ask);
     if ($quote['errors']) {
         // A promo that no longer applies should not block an approval: book without it (staff are told the price changed).
         // A customer booking directly gets the error instead, so they never pay more than the price they saw.
         if ($userId !== null && $r['promo_code'] && count(array_filter($quote['errors'], fn($e) => stripos($e, 'promo') !== false)) === count($quote['errors'])) {
-            $quote = build_quote(['customer_id' => $customerId, 'car_id' => $carId, 'pickup_at' => $r['pickup_at'],
-                'hours' => (int) $r['duration_hours'], 'promo_code' => '', 'booking_id' => 0, 'strict_gap' => $userId === null]);
+            $quote = build_quote(['promo_code' => ''] + $ask);
         }
         if ($quote['errors']) {
             return [null, implode(' ', $quote['errors'])];
         }
     }
     q('INSERT INTO bookings (customer_id, car_id, pickup_at, duration_hours, return_at, base_price, surcharge, price_breakdown, km_allowance,
-                             promotion_id, discount, final_price, created_by, source, needs_review, terms_version_id, terms_accepted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'online\', ?, ?, ?)',
+                             promotion_id, discount, final_price, price_group_id, fee_rates, pickup_place, return_place, created_by, source, needs_review, terms_version_id, terms_accepted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'online\', ?, ?, ?)',
         [$customerId, $carId, $r['pickup_at'], (int) $r['duration_hours'], $quote['return_at'], $quote['base_price'], $quote['surcharge'],
          $quote['breakdown'], $quote['km_allowance'], $quote['promotion']['id'] ?? null, $quote['discount'], $quote['final_price'],
-         $userId, $needsReview ? 1 : 0, $r['terms_version_id'], $r['terms_accepted_at']]);
+         $quote['price_group_id'], $quote['fee_rates'], $quote['pickup_place'], $quote['return_place'], $userId, $needsReview ? 1 : 0, $r['terms_version_id'], $r['terms_accepted_at']]);
     $bookingId = (int) db()->lastInsertId();
     q('UPDATE booking_requests SET customer_id = ?, booking_id = ?, car_id = ? WHERE id = ?', [$customerId, $bookingId, $carId, $r['id']]);
     return [$bookingId, null];
@@ -247,7 +250,8 @@ function request_by_token(string $token): ?array
     // Once there is a booking, its car and times count (staff may have changed them since the request).
     $r = q('SELECT r.*, car.nickname, car.plate_no, car.model, b.status AS booking_status, b.payment_status, b.final_price, b.paid_amount, b.deposit_held,
                    COALESCE(b.car_id, r.car_id) AS car_id, COALESCE(b.pickup_at, r.pickup_at) AS pickup_at,
-                   COALESCE(b.return_at, r.return_at) AS return_at, COALESCE(b.duration_hours, r.duration_hours) AS duration_hours
+                   COALESCE(b.return_at, r.return_at) AS return_at, COALESCE(b.duration_hours, r.duration_hours) AS duration_hours,
+                   COALESCE(b.pickup_place, r.pickup_place) AS pickup_place, COALESCE(b.return_place, r.return_place) AS return_place
               FROM booking_requests r LEFT JOIN bookings b ON b.id = r.booking_id JOIN cars car ON car.id = COALESCE(b.car_id, r.car_id)
              WHERE r.token = ?', [$token])->fetch();
     return $r ?: null;
@@ -283,6 +287,7 @@ function online_alert(string $type, array $r, string $headline): void
     telegram_alert($type, 'r' . $r['id'], $headline . "\n"
         . tg($r['full_name']) . ', ' . tg($r['phone']) . "\n"
         . tg((string) $car) . ', ' . tg(format_range($r['pickup_at'], $r['return_at'])) . ' (' . (int) $r['duration_hours'] . 'h), ' . tg(money($r['quoted_price']))
+        . (!empty($r['pickup_place']) ? "\n📍 " . tg($r['pickup_place'] . ' → ' . ($r['return_place'] ?: $r['pickup_place'])) : '')
         . ($r['review_notes'] ? "\n⚠️ " . tg($r['review_notes']) : '')
         . "\n" . '<a href="' . tg(app_link('bookings/request.php?id=' . $r['id'])) . '">Open request</a>');
 }

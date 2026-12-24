@@ -21,9 +21,10 @@ require APP_ROOT . '/views/layout/header.php';
             <?= detail('Return', e(format_datetime($b['return_at']))) ?>
             <?= detail('Duration', e(format_hours((int) $b['duration_hours']))) ?>
             <?= detail('Distance included', $b['km_allowance'] !== null ? number_format((int) $b['km_allowance']) . ' km' : '—') ?>
-            <?php if (setting('business_address') !== '' && $b['status'] === 'confirmed'): ?>
-                <?= detail('Pickup location', e(setting('business_address')), 'col-12') ?>
-            <?php endif; ?>
+                <?php [$from, $to] = booking_places($b); if ($from !== '' && ($to !== '' || $b['status'] === 'confirmed')): ?>
+                    <?= detail('Pickup location', place_html($from), 'col-12') ?>
+                    <?php if ($to !== ''): ?><?= detail('Return the car to', place_html($to), 'col-12') ?><?php endif; ?>
+                <?php endif; ?>
         </div>
     </div></div>
 
@@ -85,7 +86,7 @@ require APP_ROOT . '/views/layout/header.php';
                 <label class="form-label mt-2" for="note">Note <span class="optional">(optional)</span></label>
                 <input class="form-control mb-2" id="note" name="note" maxlength="255" value="<?= e(post('note')) ?>">
                 <button class="btn btn-primary w-100">Ask for more time</button>
-                <div class="form-text">We check the car is free and confirm the new price. Until we confirm, please plan to return on time.</div>
+                <div class="form-text">Extra time is <?= money(booking_rates($b)['ext']) ?> for each hour. We check the car is free and confirm the new price. Until we confirm, please plan to return on time.</div>
             </form>
         </div></div>
     <?php endif; ?>

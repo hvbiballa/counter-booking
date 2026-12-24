@@ -26,6 +26,8 @@ require APP_ROOT . '/views/layout/header.php';
         <tr><th class="w-25">Car</th><td><?= e($b['model'] . ' ' . $b['year']) ?>, <?= e($b['plate_no']) ?></td></tr>
         <tr><th>Pickup</th><td><?= e(format_datetime($b['pickup_at'])) ?></td></tr>
         <tr><th>Return by</th><td><?= e(format_datetime($b['return_at'])) ?> (<?= (int) $b['duration_hours'] ?> hours)</td></tr>
+        <?php if ($to !== ''): ?><tr><th>Pickup place</th><td><?= e(place_text($from)) ?></td></tr>
+        <tr><th>Return place</th><td><?= e(place_text($to)) ?></td></tr><?php endif; ?>
         <tr><th>Distance included</th><td><?= $dist['allowance'] !== null ? number_format($dist['allowance']) . ' km' : '–' ?></td></tr>
         <?php if ($b['mileage_pickup'] !== null): ?><tr><th>Mileage out / in</th><td><?= number_format((int) $b['mileage_pickup']) ?> km<?= $b['mileage_return'] !== null ? ' / ' . number_format((int) $b['mileage_return']) . ' km' : '' ?></td></tr><?php endif; ?>
     </table>
@@ -41,6 +43,8 @@ require APP_ROOT . '/views/layout/header.php';
             <tr><th><?= e(charge_types()[$c['type']] ?? $c['type']) ?></th><td class="text-end"><?= money($c['amount']) ?> <span class="text-body-secondary">(<?= $c['paid_at'] ? 'paid' : 'due' ?>)</span></td></tr>
         <?php endforeach; ?>
     </table>
+
+    <p class="small">Fees for this booking: late return <?= money($rates['late']) ?> for each full hour; extra distance <?= e(extra_km_rule_text($rates)) ?>; more time, if agreed, <?= money($rates['ext']) ?> for each hour.</p>
 
     <h2 class="h6">Acceptance</h2>
     <?php if ($b['terms_accepted_at']): ?>

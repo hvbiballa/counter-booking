@@ -10,23 +10,23 @@ $extend = function (int $b, int $hours) use ($u, $cust): void {
     same('extension approved', null, extension_approve((int) db()->lastInsertId(), $u));
 };
 
-// Paid booking, extended twice: in total the customer pays the price of the whole time, once.
+// Extra time costs the hourly rate of the car's price group (RM8 by default).
 $b = make_booking($cust, make_car('A'), '+1 day', 12);
 record_payment($b, 'rental', 'cash', $price(12), null, null, $u, now());
 $extend($b, 12);
 $extend($b, 12);
 $extra = (float) q("SELECT SUM(amount) FROM booking_charges WHERE booking_id = ? AND type = 'extension'", [$b])->fetchColumn();
-same('12h + 12h + 12h costs the same as 36h', $price(36) - $price(12), $extra);
+same('24 extra hours at RM8', 192.0, $extra);
 q("UPDATE booking_charges SET waived = 1 WHERE booking_id = ?", [$b]);
-same('time given for free is not billed later', $price(48) - $price(36), extension_quote(booking($b), 12)['extra_price']);
+same('time given for free is not billed later', '96.00', extension_quote(booking($b), 12)['extra_price']);
 
 // Unpaid and part-paid
 $n = make_booking($cust, make_car('B'), '+1 day', 12);
 record_payment($n, 'rental', 'cash', 20, null, null, $u, now());
 $extend($n, 12);
 $extend($n, 12);
-same('unpaid: new price', $price(36), booking($n)['final_price']);
-same('unpaid: rest to pay', $price(36) - 20, booking_balance(booking($n)));
+same('unpaid: new price', $price(12) + 192, booking($n)['final_price']);
+same('unpaid: rest to pay', $price(12) + 192 - 20, booking_balance(booking($n)));
 
 // Overdue car
 $late = make_car('Late');

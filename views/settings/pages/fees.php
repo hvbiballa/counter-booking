@@ -3,7 +3,7 @@
 ?>
     <div class="card mb-3"><div class="card-body">
         <h2 class="section-title">Late return</h2>
-        <p class="small"><?= money(LATE_FEE_PER_HOUR) ?> for each full hour late.</p>
+        <p class="small">Charged for each full hour late. Set the rate under <a href="<?= e(url('pricing/index.php')) ?>">Pricing</a>.</p>
         <div class="form-check form-switch mb-3">
             <input class="form-check-input" type="checkbox" role="switch" id="late_fee_auto" name="late_fee_auto" <?= $chk('late_fee_auto') ?>>
             <label class="form-check-label" for="late_fee_auto">Add the late fee automatically at return</label>
@@ -12,7 +12,7 @@
     </div></div>
     <div class="card mb-3"><div class="card-body">
         <h2 class="section-title">Extra distance</h2>
-        <p class="small mb-0"><?= e(ucfirst(extra_km_rule_text())) ?>. Always added when a car comes back over its allowance. Staff can remove a fee with a reason.</p>
+        <p class="small mb-0">Always added when a car comes back over its allowance. Staff can remove a fee with a reason. Set the rates under <a href="<?= e(url('pricing/index.php')) ?>">Pricing</a>.</p>
     </div></div>
     <div class="card mb-3"><div class="card-body">
         <h2 class="section-title">Busy days</h2>

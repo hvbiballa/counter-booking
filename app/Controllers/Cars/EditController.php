@@ -18,7 +18,9 @@ final class EditController
         $isEdit = $id > 0;
 
         $car = ['nickname' => '', 'plate_no' => '', 'model' => '', 'year' => '', 'photo' => null,
-                'starting_mileage' => '', 'current_mileage' => '', 'status' => 'active', 'road_tax_expiry' => '', 'insurance_expiry' => ''];
+                'starting_mileage' => '', 'current_mileage' => '', 'status' => 'active', 'road_tax_expiry' => '', 'insurance_expiry' => '',
+                'price_group_id' => PRICE_GROUP_STANDARD, 'place' => ''];
+        $groups = price_groups();
         if ($isEdit) {
             $car = CarRepository::find($id);
             if (!$car) {
@@ -35,6 +37,13 @@ final class EditController
             $car['year']     = post('year');
             $status          = post('status');
             $car['status']   = isset(car_statuses()[$status]) ? $status : 'active';
+            $wasPlace        = $car['place'];
+            if (isset($groups[(int) post('price_group_id')])) {
+                $car['price_group_id'] = (int) post('price_group_id');
+            }
+            if (locations_on()) {
+                $car['place'] = post_place('place');
+            }
             $starting        = to_uint(post('starting_mileage'));
             $current         = to_uint(post('current_mileage'));
             $car['road_tax_expiry']  = post('road_tax_expiry');
@@ -90,14 +99,14 @@ final class EditController
                 if ($isEdit && isset($_POST['remove_photo']) && !$newPhoto) {
                     $photo = null;
                 }
-                $params = [$car['nickname'], $car['plate_no'], $car['model'], $year, $photo, $starting, $current, $car['status'], $roadTax, $insurance];
+                $params = [$car['nickname'], $car['plate_no'], $car['model'], $year, $photo, $starting, $current, $car['status'], $roadTax, $insurance, $car['price_group_id'], $car['place']];
 
                 if ($isEdit) {
                     CarRepository::update(array_merge($params, [$id]));
                     if ($photo !== $car['photo']) {
                         delete_upload($car['photo']);
                     }
-                    log_activity('car.edit', 'Edited car ' . $car['nickname'] . ' (' . $car['plate_no'] . '), status ' . $car['status'], 'car', $id);
+                    log_activity('car.edit', 'Edited car ' . $car['nickname'] . ' (' . $car['plate_no'] . '), status ' . $car['status'] . ', prices ' . $groups[$car['price_group_id']]['name'] . ($car['place'] !== $wasPlace ? ', moved to ' . ($car['place'] ?: place_default()) : ''), 'car', $id);
                     flash('success', 'Car updated.');
                     redirect('cars/view.php?id=' . $id);
                 }

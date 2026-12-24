@@ -14,6 +14,8 @@ Internal booking system for the car-rental kiosk. Plain PHP 8 + MySQL, mobile-fr
   - Whole hours only. The return time is calculated from the duration.
   - Shows a warning (does not block) when the customer's license expires before the return date.
 - **Pricing**: the cheapest combination of tiers that covers the booked hours (e.g. 9h → 10h package RM60, 16h → 24h package RM90, 33h → 24h + 10h RM150). Prices are locked into each booking.
+  - **Price groups** (v2.1): every car is in a group (e.g. Economy, SUV) with its own packages, km included, late fee, extra km rates and hourly rate for extra time. When a booking moves to a car of another group, staff choose to keep the price or use the new car's price. Promo codes and busy days count for all cars.
+- **Locations** (v2.1, off until you turn it on in *Settings → Locations*): each booking has a pickup and a drop-off place, from your list or an address staff type in. Staff confirm or correct them at hand-over and return. A car stays where it was last dropped off (an admin can correct it on the car's page), and staff are warned when a car has to be moved before its next pickup. Online customers collect the car where it is and choose the drop-off place from the list; a typed address is never shown on the public booking page. All places are free of charge.
 - **Promo codes**: percent or fixed. Each code has a validity period (checked against the pickup date), an optional total-use limit and an optional per-customer limit. Cancelled bookings don't count as uses.
 - **Payments**: cash, bank transfer or DuitNow with an optional proof upload, all at once or in parts (*Part paid*, with what is left). **Deposits** are kept apart from income; return them or use them for what the customer owes. **Refunds** (admin, with a reason) for the rental or extra charges.
 - **Bookings list**: opens on *Active* (cars out now and today's pickups). *All* shows the latest 5 (or more if there are more active bookings) with a *Load all* button. A *Cancelled / no-show* filter.
@@ -27,7 +29,7 @@ Internal booking system for the car-rental kiosk. Plain PHP 8 + MySQL, mobile-fr
   - Forgotten password: customers with an email get a link by email; others ask on WhatsApp and staff press *Send password reset link* on the customer page, which opens WhatsApp with a one-time link (valid 48 hours). The same button gives a past counter customer a link to set up their account.
   - Customers who booked before (counter or guest) tap *Booked with us before?* on the sign-up page and enter their phone number + the last 4 characters of their IC/passport. That only sends a request: staff approve it under *Online bookings → Needs action*, which makes a one-time link for the WhatsApp number on file. Nothing is shown or changed before that.
   - Changing a password logs out the account's other devices. Logins are rate-limited.
-- **More time (extensions)**: staff see the request on the booking and under *Online bookings → Needs action*, then Approve (checks the car is free; unpaid rentals get a new price, paid rentals get an *Extension* extra charge) or Decline with a reason. The customer is emailed if they have an email.
+- **More time (extensions)**: staff see the request on the booking and under *Online bookings → Needs action*, then Approve (checks the car is free; each extra hour costs the hourly rate of the car's price group; unpaid rentals get a new price, paid rentals get an *Extension* extra charge) or Decline with a reason. The customer is emailed if they have an email.
 - **Online booking** (`book.php`): logged-in customers skip the details form. **Returning guests** can fill it in automatically with their phone number + the last 4 characters of their IC/passport (3 wrong tries per phone, or 5 per connection, block it for 15 minutes); their documents on file are reused. **Guests** (no account) can still book: the customer picks a time and a free car, fills in their details (email is optional), uploads IC and license photos (skipped for returning customers whose copies are on file), and accepts the terms. **Payment never decides confirmation**: by default they pay when they return the car; paying early by DuitNow QR (with a screenshot) is optional. They get a private status link to follow the booking, pay early, cancel, or message you on WhatsApp.
   - Two modes in *Settings*: **Confirm verified customers instantly** (default) or **Staff approve every booking**.
   - A customer is **verified** once staff have checked their original IC/passport and license: tick the box at hand-over, or press *Mark as verified* on the customer page. New copies of the documents or a changed IC number reset it.
@@ -40,8 +42,8 @@ Internal booking system for the car-rental kiosk. Plain PHP 8 + MySQL, mobile-fr
 - **Telegram alerts** to you/staff: new online booking, payment proof uploaded, overdue car, missed pickup, cash difference, daily summary, car documents expiring, optional daily backup file.
 - **Ready WhatsApp messages** on each booking (confirmation, reminder, how to pay, receipt, extra charges).
 - **Extra charges**:
-  - *Extra km* (over the distance allowance): RM0.60 per km for the first 50 km over, then RM1 per km. Added automatically at return; if it's missing, staff can add it from the booking page with one tap.
-  - *Late return*: RM9 for each full hour late (part hours are not counted). Can be added automatically at return (*Settings → Extra fees*, after the grace time) or by staff.
+  - *Extra km* (over the distance allowance): one rate for the first km over, another after that (RM0.60 for 50 km, then RM1, until you change it under *Pricing*). Added automatically at return; if it's missing, staff can add it from the booking page with one tap.
+  - *Late return*: a rate for each full hour late (RM9 until you change it under *Pricing*; part hours are not counted). Can be added automatically at return (*Settings → Extra fees*, after the grace time) or by staff.
   - Staff add charges on the booking page by reason: **Saman (Summon)** (time, location and amount), **Late Return** (number of hours; the amount is worked out), or **Other** (reason and amount).
   - Any charge can be waived with a reason, and its payment recorded.
 - **Weekday surcharge** (% per weekday of pickup, e.g. Saturday +20%), shown in the price and in the terms.
@@ -90,6 +92,7 @@ See **[SETUP.md](SETUP.md)**: on your PC, and on cPanel hosting.
 When an update adds database changes, it ships a `database/migrate-*.sql` file.
 Run each one **once** in phpMyAdmin (select the database, then **Import**) before or right after uploading the new files.
 - `migrate-v2.0.sql` adds part payments, deposits, refunds, account requests and login control. **Make a backup first, then run it once only**, together with uploading the new files (v2.0 needs it, and older versions don't know the new payment types). v2.0 moved nearly all files: delete the old `.php` files and folders first, but keep `.env` and `storage/`.
+- `migrate-v2.1.sql` adds price groups and locations. Backup first, then run it once, together with the new files. All cars start in one group with the prices you have now. The rate for extra time starts at the price per hour of your shortest package: check it under *Pricing*. Terms you edited yourself may still say that prices are the same for every car; the Pricing page tells you.
 - A **new** install only needs `schema.sql`; it already includes everything.
 
 ## Brand and customer pages (v1.9)
@@ -112,7 +115,7 @@ Every request goes through `router.php` (Apache does this with `.htaccess`; need
 - In a subfolder (`APP_BASE_PATH=/booking`), add `RewriteBase /booking/` under `RewriteEngine On` in `.htaccess`.
 - On your PC the start scripts run `php -S ... router.php`, which does the same as `.htaccess`.
 
-## How the code is organised (v2.0)
+## How the code is organised
 A request goes through these layers, each with one job:
 
 ```
@@ -144,7 +147,7 @@ Uploads and backups can be kept outside the website with `STORAGE_PATH=/home/USE
 ```
 C:\xampp\php\php.exe tests\run.php
 ```
-Takes about 15 seconds. Run it after every change and before uploading. The tests make their own empty databases (`counter_booking_v2_test_...`) and delete them; real data is never used. They cover money, extensions, overdue cars, handover, promo codes, logins, 2-step login, account requests, the v2.0 upgrade and backups, through the real pages.
+Takes about 15 seconds. Run it after every change and before uploading. The tests make their own empty databases (`counter_booking_v2_test_...`) and delete them; real data is never used. They cover money, price groups, locations, extensions, overdue cars, handover, promo codes, logins, 2-step login, account requests, the database upgrades and backups, through the real pages.
 
 ## Notes
 - **Customer pages** (booking, status, sign-up, account) are tuned for phones: 3-step booking with a progress bar, errors shown under each field, photos shrunk in the browser before upload (a 12 MB phone photo becomes about 1 MB), password show/hide, and a bottom tab bar when logged in.

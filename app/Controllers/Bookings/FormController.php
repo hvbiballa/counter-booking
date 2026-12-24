@@ -57,12 +57,17 @@ final class FormController
             ];
         }
 
+        // Pickup and drop-off places, while they can still change.
+        if (locations_on() && (!$isEdit || in_array($booking['status'], ['confirmed', 'ongoing'], true))) {
+            $form += ['pickup_place' => (string) ($booking['pickup_place'] ?? ''), 'return_place' => (string) ($booking['return_place'] ?? '')];
+        }
+
         $errors   = [];
         $warnings = [];
 
         if (is_post()) {
             foreach (array_keys($form) as $k) {
-                $form[$k] = post($k);
+                $form[$k] = str_ends_with($k, '_place') ? post_place($k) : post($k);
             }
             $input = [
                 'customer_id' => to_uint($form['customer_id']),
@@ -71,6 +76,9 @@ final class FormController
                 'hours'       => to_uint($form['hours']),
                 'promo_code'  => $form['promo_code'],
                 'booking_id'  => $id,
+                'car_price'    => post('car_price'),
+                'pickup_place' => $form['pickup_place'] ?? '',
+                'return_place' => $form['return_place'] ?? '',
             ];
 
             $pdo = db();
@@ -95,6 +103,9 @@ final class FormController
                 }
                 $quote  = build_quote($input);
                 $errors = $quote['errors'];
+                if ($quote['price_choice'] && !in_array($input['car_price'], ['old', 'new'], true)) {
+                    $errors[] = 'This car has other prices. Choose whether to keep the price or use the new car\'s price.';
+                }
 
                 // Corrections to the mileage and return time
                 $extra = [];
@@ -136,6 +147,7 @@ final class FormController
                     $values = [
                         $input['customer_id'], $input['car_id'], $input['pickup_at'], $input['hours'], $quote['return_at'],
                         $quote['base_price'], $quote['surcharge'], $quote['breakdown'], $quote['km_allowance'], $quote['promotion']['id'] ?? null, $quote['discount'], $quote['final_price'],
+                        $quote['price_group_id'], $quote['fee_rates'], $quote['pickup_place'], $quote['return_place'],
                     ];
                     if ($isEdit) {
                         if (abs($diff) >= 0.01) {
@@ -184,6 +196,9 @@ final class FormController
                         $oldCust = (int) $booking['customer_id'] !== $input['customer_id'] ? CustomerRepository::name($booking['customer_id']) : null;
                         if ($oldCust) $was[] = $oldCust;
                         if ($oldCar) $was[] = $oldCar;
+                        foreach (['pickup_place' => 'pickup at ', 'return_place' => 'return to '] as $k => $l) {
+                            if ($booking[$k] && $booking[$k] !== $quote[$k]) $was[] = $l . $booking[$k];
+                        }
                         if ($booking['pickup_at'] !== $input['pickup_at']) $was[] = format_dt_short($booking['pickup_at']);
                         if ((int) $booking['duration_hours'] !== $input['hours']) $was[] = $booking['duration_hours'] . 'h';
                         if (abs((float) $booking['final_price'] - (float) $values[11]) >= 0.01) $was[] = money($booking['final_price']);
@@ -207,7 +222,7 @@ final class FormController
                     if (!$isEdit) {
                         email_booking('confirmed', $bookingId);
                     }
-                    unset($quote['warnings']['license']); // the booking page shows this one itself
+                    unset($quote['warnings']['license'], $quote['warnings']['place']); // the booking page shows these itself
                     foreach ($quote['warnings'] as $w) {
                         flash('warning', $w);
                     }

@@ -183,6 +183,14 @@
         syncQr();
     }
 
+    // Place fields: the address box shows only for "Other address".
+    document.querySelectorAll('[data-place]').forEach(function (sel) {
+        const other = document.getElementById(sel.dataset.place);
+        const sync = function () { other.hidden = sel.value !== '__other'; };
+        sel.addEventListener('change', sync);
+        sync();
+    });
+
     // 9) IC or passport: number keyboard for IC.
     document.querySelectorAll('[data-id-type]').forEach(function (sel) {
         const input = document.getElementById(sel.dataset.idType);

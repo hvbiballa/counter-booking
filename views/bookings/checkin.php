@@ -18,8 +18,9 @@ require APP_ROOT . '/views/layout/header.php';
             <div class="mb-3">
                 <label class="form-label" for="returned_at">Car came back at</label>
                 <input class="form-control" type="datetime-local" id="returned_at" name="returned_at" value="<?= e($returnedRaw) ?>" max="<?= e(date('Y-m-d\TH:i', strtotime('+5 minutes'))) ?>" required>
-                <div class="form-text">Due <?= e(format_dt_short($b['return_at'])) ?>. Change this if you're recording the return later.<?= $lateAuto ? ' Late fees (' . money(LATE_FEE_PER_HOUR) . ' per full hour) and extra-km fees are added automatically.' : ' Extra-km fees are added automatically.' ?></div>
+                <div class="form-text">Due <?= e(format_dt_short($b['return_at'])) ?>. Change this if you're recording the return later.<?= $lateAuto ? ' Late fees (' . money($rates['late']) . ' per full hour) and extra-km fees are added automatically.' : ' Extra-km fees are added automatically.' ?></div>
             </div>
+            <?php if ($place !== ''): ?><div class="mb-3"><?= place_field('return_place', 'Returned to', $place) ?></div><?php endif; ?>
             <div class="mb-3">
                 <label class="form-label" for="mileage_return">Mileage at return (km)</label>
                 <input class="form-control form-control-lg" id="mileage_return" name="mileage_return" value="<?= e($mileage) ?>" inputmode="numeric" required autofocus>
@@ -83,7 +84,7 @@ require APP_ROOT . '/views/layout/header.php';
 
     // Live distance check while typing the return mileage.
     const out = <?= (int) $b['mileage_pickup'] ?>, hours = <?= max(1, (int) $b['duration_hours']) ?>, allow = <?= json_encode($allowance) ?>;
-    const tierKm = <?= EXTRA_KM_TIER_KM ?>, rate1 = <?= EXTRA_KM_RATE_1 ?>, rate2 = <?= EXTRA_KM_RATE_2 ?>;
+    const tierKm = <?= (int) $rates['first'] ?>, rate1 = <?= (float) $rates['rate1'] ?>, rate2 = <?= (float) $rates['rate2'] ?>;
     const input = document.getElementById('mileage_return'), prev = document.getElementById('distPreview');
     const show = () => {
         const back = parseInt(input.value.replace(/[^0-9]/g, ''), 10);

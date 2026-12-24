@@ -41,6 +41,8 @@ final class AgreementController
         $terms  = $b['terms_version_id'] ? (terms_version((int) $b['terms_version_id']) ?? terms_current()) : terms_current();
         $view   = terms_render($terms['sections'], $terms['prices']);
         $dist   = booking_distance($b);
+        $rates  = booking_rates($b);
+        [$from, $to] = booking_places($b);
         $charges = array_filter(booking_charges($bookingId), fn($c) => !$c['waived']);
 
         $ref   = booking_code($b);

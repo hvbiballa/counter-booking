@@ -67,6 +67,10 @@ require APP_ROOT . '/views/layout/header.php';
                     </select>
                     <div class="form-text" id="carHint">Cars already booked for this time are marked.</div>
                 </div>
+                <?php if (isset($form['pickup_place'])): ?>
+                <div class="col-sm-6"><?= place_field('pickup_place', 'Pickup place', $form['pickup_place'], 'Where the car is') ?></div>
+                <div class="col-sm-6"><?= place_field('return_place', 'Drop-off place', $form['return_place'], 'Same as pickup') ?></div>
+                <?php endif; ?>
                 <div class="col-12">
                     <label class="form-label" for="promo_code">Promo code <span class="optional">(optional)</span></label>
                     <input class="form-control text-uppercase" id="promo_code" name="promo_code" value="<?= e($form['promo_code']) ?>" autocapitalize="characters" autocomplete="off">
@@ -99,6 +103,16 @@ require APP_ROOT . '/views/layout/header.php';
         <div class="card-body">
             <h2 class="section-title">Summary</h2>
             <div id="quote" class="text-body-secondary" aria-live="polite">Choose a customer, time and car to see the price.</div>
+            <?php if ($isEdit): ?>
+            <fieldset id="carPriceBox" class="border-top pt-3 mt-3" hidden>
+                <legend class="fs-6 fw-semibold mb-1">This car has other prices</legend>
+                <?php foreach (['old' => 'Keep the price', 'new' => 'Use the new car\'s price'] as $k => $l): ?>
+                <div class="form-check mb-2"><input class="form-check-input" type="radio" name="car_price" id="cp_<?= $k ?>" value="<?= $k ?>" <?= post('car_price') === $k ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="cp_<?= $k ?>"><?= e($l) ?>: <strong data-price="<?= $k ?>"></strong></label></div>
+                <?php endforeach; ?>
+                <div class="form-text">Late, extra km and extra time fees follow the same choice.</div>
+            </fieldset>
+            <?php endif; ?>
             <?php if ($isEdit && $booking['payment_status'] === 'paid'): $sel = post('settle'); ?>
             <fieldset id="settleBox" class="border-top pt-3 mt-3" hidden>
                 <legend class="fs-6 fw-semibold mb-1">Already paid: <span id="settleText"></span></legend>
@@ -208,6 +222,7 @@ require APP_ROOT . '/views/layout/header.php';
                 customer_id: $('customer_id').value, car_id: $('car_id').value, pickup: $('pickup').value,
                 hours: $('hours').value, promo_code: $('promo_code').value, booking_id: bookingId
             });
+            document.querySelectorAll('[name^=pickup_place], [name^=return_place], [name=car_price]:checked').forEach(i => p.set(i.name, i.value));
             let q;
             try {
                 const res = await fetch(quoteUrl + '?' + p.toString());
@@ -218,6 +233,14 @@ require APP_ROOT . '/views/layout/header.php';
             if (seq !== quoteSeq) return; // a newer request is on its way
             markBusyCars(q.busy_car_ids || [], q.close_car_ids);
             lastErrors = q.errors;
+            const here = document.querySelector('#pickup_place option[value=""]');
+            if (here) here.textContent = 'Where the car is' + (q.car_place ? ': ' + q.car_place : '');
+            const choice = $('carPriceBox');
+            if (choice) {
+                choice.hidden = !q.price_choice;
+                choice.querySelectorAll('input').forEach(i => { i.disabled = !q.price_choice; i.required = !!q.price_choice; });
+                if (q.price_choice) choice.querySelectorAll('[data-price]').forEach(s => { s.textContent = q.price_choice[s.dataset.price]; });
+            }
 
             let html = '';
             if (q.return_at) {
@@ -257,11 +280,12 @@ require APP_ROOT . '/views/layout/header.php';
         $(id).addEventListener('input', refreshQuote);
         $(id).addEventListener('change', refreshQuote);
     });
+    document.querySelectorAll('[name^=pickup_place], [name^=return_place], [name=car_price]').forEach(i => i.addEventListener('change', refreshQuote));
 
     // Don't send a form that the preview already knows is incomplete; point to the first problem instead.
     $('bookingForm').addEventListener('submit', function (ev) {
-        const box = $('settleBox');
-        if (box && !box.hidden && !box.querySelector('input:checked')) {
+        const box = [$('carPriceBox'), $('settleBox')].find(b => b && !b.hidden && !b.querySelector('input:checked'));
+        if (box) {
             ev.preventDefault();
             ev.stopImmediatePropagation();
             box.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -76,6 +76,34 @@ function gap_fields(array $s): string
     return (string) ob_get_clean();
 }
 
+/** Staff choose a place: the admin's list, or another address. $empty: what leaving it means. Read it with post_place(). */
+function place_field(string $name, string $label, string $value, string $empty = ''): string
+{
+    $listed = place_listed($value);
+    $other = $value !== '' && !$listed;
+    ob_start(); ?>
+    <label class="form-label" for="<?= e($name) ?>"><?= e($label) ?></label>
+    <select class="form-select" id="<?= e($name) ?>" name="<?= e($name) ?>" data-place="<?= e($name) ?>_other">
+        <?php if ($empty !== ''): ?><option value=""><?= e($empty) ?></option><?php endif; ?>
+        <?php foreach (locations() as $l): ?><option value="<?= e($l['name']) ?>" <?= $listed && $listed['id'] === $l['id'] ? 'selected' : '' ?>><?= e($l['name']) ?></option><?php endforeach; ?>
+        <option value="__other" <?= $other ? 'selected' : '' ?>>Other address…</option>
+    </select>
+    <input class="form-control mt-2" id="<?= e($name) ?>_other" name="<?= e($name) ?>_other" value="<?= $other ? e($value) : '' ?>" maxlength="255" placeholder="Address or map link" aria-label="<?= e($label) ?>: address or map link">
+    <?php
+    return (string) ob_get_clean();
+}
+
+/** A place with its address and map link. */
+function place_html(string $place): string
+{
+    $l = place_listed($place) ?? ['name' => $place, 'address' => '', 'maps_url' => ''];
+    if ($l['maps_url'] === '' && preg_match('~^https?://\S+$~i', $place)) {
+        return '<a href="' . e(safe_link($place)) . '" target="_blank" rel="noopener">Open map</a>';
+    }
+    return e($l['name']) . ($l['address'] !== '' ? '<div class="small text-body-secondary">' . e($l['address']) . '</div>' : '')
+        . (safe_link($l['maps_url']) !== '' ? ' <a class="small" href="' . e(safe_link($l['maps_url'])) . '" target="_blank" rel="noopener">Open map</a>' : '');
+}
+
 /** Duration shortcut chips; app.js fills the input with the id given. */
 function hour_chips(string $inputId, array $hours = [6, 10, 12, 24, 48, 72]): string
 {

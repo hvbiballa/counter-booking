@@ -1,5 +1,6 @@
 <?php
 // More time on a rental: customers ask from their account, staff approve or decline.
+// Extra time costs the hourly rate of the booking's price group (Pricing), without busy-day surcharge or promo.
 // On approval the return time moves. Unpaid booking: the price is updated. Already paid:
 // the difference is added as an "Extension" extra charge.
 
@@ -12,38 +13,19 @@ function pending_extension(int $bookingId): ?array
 
 /**
  * Price and availability for adding $extra hours to a booking.
- * Returns ['total_hours', 'new_return', 'extra_price', 'price' (tier result), 'surcharge', 'error' (or null)].
+ * Returns ['total_hours', 'new_return', 'extra_price', 'km_allowance', 'error' (or null), 'warning'].
  */
 function extension_quote(array $b, int $extra, bool $staff = false): array
 {
     $out = ['total_hours' => (int) $b['duration_hours'] + $extra, 'new_return' => add_hours($b['return_at'], $extra),
-            'extra_price' => '0.00', 'price' => null, 'surcharge' => '0.00', 'error' => null, 'warning' => null];
+            'extra_price' => '0.00', 'km_allowance' => null, 'error' => null, 'warning' => null];
     if ($extra < 1 || $extra > 168) {
         $out['error'] = 'Choose between 1 and 168 extra hours.';
         return $out;
     }
-    if ($out['total_hours'] < min_rental_hours()) {
-        $out['error'] = 'The shortest rental is ' . format_hours(min_rental_hours()) . '.';
-        return $out;
-    }
-    try {
-        $p = calculate_price($out['total_hours']);
-    } catch (Throwable $ex) {
-        $out['error'] = 'Prices are not set up for that length. Please contact us.';
-        return $out;
-    }
-    $pct = weekday_surcharge_pct($b['pickup_at']);
-    $sur = round((float) $p['price'] * $pct / 100, 2);
-    $out['price'] = $p;
-    $out['surcharge'] = number_format($sur, 2, '.', '');
-    if ($b['payment_status'] === 'paid') {
-        // Compared with everything already charged for this rental, so an earlier extension is not charged again.
-        $diff = round((float) $p['price'] + $sur - (float) $b['discount'] - extension_price_charged($b), 2);
-    } else {
-        // Compared with what the booking is priced at (before any promo discount).
-        $diff = round((float) $p['price'] + $sur - (float) $b['base_price'] - (float) $b['surcharge'], 2);
-    }
-    $out['extra_price'] = number_format(max(0, $diff), 2, '.', '');
+    $out['extra_price'] = number_format($extra * (float) booking_rates($b)['ext'], 2, '.', '');
+    // Never fewer km than the booking already has (its prices may have changed since).
+    $out['km_allowance'] = max((int) booking_distance($b)['allowance'], km_allowance($out['total_hours'], price_tiers(booking_price_group($b))));
     if (car_conflicts((int) $b['car_id'], $b['return_at'], $out['new_return'], (int) $b['id'])) {
         $out['error'] = 'The car is booked by someone else right after you, so it can\'t be extended that long.';
     } elseif ($gap = rental_gap_minutes()) {
@@ -59,16 +41,6 @@ function extension_quote(array $b, int $extra, bool $staff = false): array
         }
     }
     return $out;
-}
-
-/**
- * What a paid booking was charged for its time so far: its price plus the charges for earlier extensions and changes.
- * A waived extension counts too: staff gave that time for free, so the next one must not bill it.
- */
-function extension_price_charged(array $b): float
-{
-    return (float) $b['final_price'] + (float) q("SELECT COALESCE(SUM(amount), 0) FROM booking_charges
-        WHERE booking_id = ? AND (type = 'extension' OR (waived = 0 AND description LIKE 'Booking change:%'))", [$b['id']])->fetchColumn();
 }
 
 /** Approve: move the return time and update the price. Returns null or an error. Runs its own transaction. */
@@ -90,19 +62,17 @@ function extension_approve(int $extId, int $userId): ?string
         if ($quote['error']) {
             throw new RuntimeException($quote['error']);
         }
-        $p = $quote['price'];
         if ($b['payment_status'] === 'paid') {
             q('UPDATE bookings SET duration_hours = ?, return_at = ?, km_allowance = ? WHERE id = ?',
-                [$quote['total_hours'], $quote['new_return'], $p['km_allowance'], $b['id']]);
+                [$quote['total_hours'], $quote['new_return'], $quote['km_allowance'], $b['id']]);
             if ((float) $quote['extra_price'] > 0) {
                 add_charge((int) $b['id'], 'extension', 'Extension: +' . (int) $x['extra_hours'] . 'h, until ' . format_dt_short($quote['new_return']),
                     $quote['extra_price'], true, $userId);
             }
         } else {
-            $final = max(0, (float) $p['price'] + (float) $quote['surcharge'] - (float) $b['discount']);
-            q('UPDATE bookings SET duration_hours = ?, return_at = ?, base_price = ?, surcharge = ?, price_breakdown = ?, km_allowance = ?, final_price = ? WHERE id = ?',
-                [$quote['total_hours'], $quote['new_return'], $p['price'], $quote['surcharge'], $p['breakdown'], $p['km_allowance'],
-                 number_format($final, 2, '.', ''), $b['id']]);
+            q('UPDATE bookings SET duration_hours = ?, return_at = ?, base_price = base_price + ?, final_price = final_price + ?, price_breakdown = ?, km_allowance = ? WHERE id = ?',
+                [$quote['total_hours'], $quote['new_return'], $quote['extra_price'], $quote['extra_price'],
+                 mb_substr($b['price_breakdown'] . ' + ' . (int) $x['extra_hours'] . 'h extra', 0, 255), $quote['km_allowance'], $b['id']]);
             sync_booking_payments((int) $b['id']);
         }
         q("UPDATE booking_extensions SET status = 'approved', extra_price = ?, new_return_at = ?, handled_by = ?, handled_at = ? WHERE id = ?",

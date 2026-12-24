@@ -8,13 +8,61 @@
  * Ties: fewer packages wins, then fewer covered hours.
  * ------------------------------------------------------------- */
 
-function price_tiers(): array
+const PRICE_GROUP_STANDARD = 1; // new cars start here; can't be deleted
+
+/** Price groups by id. Each has its own packages and fees; every car is in one. */
+function price_groups(): array
 {
-    static $tiers = null;
-    if ($tiers === null) {
-        $tiers = q('SELECT id, hours, price, km_included FROM price_tiers ORDER BY hours')->fetchAll();
+    return $GLOBALS['priceCache']['groups'] ??= array_column(q('SELECT * FROM price_groups ORDER BY id')->fetchAll(), null, 'id');
+}
+
+/** Packages of a price group (the standard one when none is given). */
+function price_tiers(?int $groupId = null): array
+{
+    $groupId ??= PRICE_GROUP_STANDARD;
+    return $GLOBALS['priceCache']['tiers'][$groupId] ??= q('SELECT id, hours, price, km_included FROM price_tiers WHERE group_id = ? ORDER BY hours', [$groupId])->fetchAll();
+}
+
+/** Call after changing prices, groups or a car's group. */
+function price_cache_clear(): void
+{
+    unset($GLOBALS['priceCache']);
+}
+
+/** Ids of the groups customers can meet: those with a car in service. @return list<int> */
+function price_groups_in_use(): array
+{
+    return $GLOBALS['priceCache']['used'] ??= array_map('intval', q("SELECT DISTINCT g.id FROM price_groups g JOIN cars c ON c.price_group_id = g.id AND c.status = 'active'
+        JOIN price_tiers t ON t.group_id = g.id ORDER BY g.id")->fetchAll(PDO::FETCH_COLUMN)) ?: [PRICE_GROUP_STANDARD];
+}
+
+/** Do prices or fees depend on the car? */
+function prices_differ(): bool
+{
+    $lists = array_map(fn($g) => json_encode([group_rates($g), array_map(fn($t) => [$t['hours'], $t['price'], $t['km_included']], price_tiers($g))]), price_groups_in_use());
+    return count(array_unique($lists)) > 1;
+}
+
+/** Fees of a price group, in the form stored with a booking. */
+function group_rates(?int $groupId): array
+{
+    $g = price_groups()[$groupId ?? PRICE_GROUP_STANDARD] ?? price_groups()[PRICE_GROUP_STANDARD];
+    return ['late' => $g['late_fee'], 'first' => (int) $g['extra_km_first'], 'rate1' => $g['extra_km_rate1'], 'rate2' => $g['extra_km_rate2'], 'ext' => $g['extension_rate']];
+}
+
+/** The price group a booking was made with. */
+function booking_price_group(array $b): int
+{
+    if (isset($b['price_group_id'], price_groups()[$b['price_group_id']])) {
+        return (int) $b['price_group_id'];
     }
-    return $tiers;
+    return (int) (q('SELECT price_group_id FROM cars WHERE id = ?', [$b['car_id'] ?? 0])->fetchColumn() ?: PRICE_GROUP_STANDARD);
+}
+
+/** A booking's fees: the ones it was made with, so later changes don't affect it. */
+function booking_rates(array $b): array
+{
+    return (json_decode((string) ($b['fee_rates'] ?? ''), true) ?: []) + group_rates(booking_price_group($b));
 }
 
 /**
@@ -125,9 +173,9 @@ function km_allowance(int $hours, ?array $tiers = null): int
     return $km;
 }
 
-/** Shortest rental: the hours of the shortest price tier. */
+/** Shortest rental: the hours of the shortest package. Without packages given: the shortest of any car in service. */
 function min_rental_hours(?array $tiers = null): int
 {
-    $tiers = $tiers ?? price_tiers();
+    $tiers = $tiers ?? array_merge(...array_map('price_tiers', price_groups_in_use()));
     return $tiers ? max(1, min(array_map(fn($t) => (int) $t['hours'], $tiers))) : 1;
 }

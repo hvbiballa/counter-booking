@@ -43,7 +43,7 @@ final class BookingRepository
 
     public static function findForCharges($id): mixed
     {
-        return q('SELECT b.id, b.status, b.km_allowance, b.mileage_pickup, b.mileage_return, b.duration_hours, c.full_name FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ?', [$id])->fetch();
+        return q('SELECT b.id, b.car_id, b.price_group_id, b.fee_rates, b.status, b.km_allowance, b.mileage_pickup, b.mileage_return, b.duration_hours, c.full_name FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ?', [$id])->fetch();
     }
 
     public static function findForCheckin($id): mixed
@@ -95,7 +95,8 @@ final class BookingRepository
     {
         q(
             'UPDATE bookings SET customer_id = ?, car_id = ?, pickup_at = ?, duration_hours = ?, return_at = ?,
-                  base_price = ?, surcharge = ?, price_breakdown = ?, km_allowance = ?, promotion_id = ?, discount = ?, final_price = ?
+                  base_price = ?, surcharge = ?, price_breakdown = ?, km_allowance = ?, promotion_id = ?, discount = ?, final_price = ?,
+                  price_group_id = ?, fee_rates = ?, pickup_place = ?, return_place = ?
             WHERE id = ?',
             $params
         );
@@ -110,8 +111,9 @@ final class BookingRepository
     {
         q(
             'INSERT INTO bookings (customer_id, car_id, pickup_at, duration_hours, return_at,
-                                  base_price, surcharge, price_breakdown, km_allowance, promotion_id, discount, final_price, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                  base_price, surcharge, price_breakdown, km_allowance, promotion_id, discount, final_price,
+                                  price_group_id, fee_rates, pickup_place, return_place, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             $params
         );
     }

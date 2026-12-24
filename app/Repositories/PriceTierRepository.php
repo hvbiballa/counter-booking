@@ -10,9 +10,9 @@ final class PriceTierRepository
         return q('SELECT * FROM price_tiers WHERE id = ?', [$id])->fetch();
     }
 
-    public static function count(): mixed
+    public static function count($groupId): mixed
     {
-        return q('SELECT COUNT(*) FROM price_tiers')->fetchColumn();
+        return q('SELECT COUNT(*) FROM price_tiers WHERE group_id = ?', [$groupId])->fetchColumn();
     }
 
     public static function delete($id): void
@@ -20,9 +20,9 @@ final class PriceTierRepository
         q('DELETE FROM price_tiers WHERE id = ?', [$id]);
     }
 
-    public static function hoursTaken($hours, $idExcept): mixed
+    public static function hoursTaken($groupId, $hours, $idExcept): mixed
     {
-        return q('SELECT 1 FROM price_tiers WHERE hours = ? AND id <> ?', [$hours, $idExcept])->fetchColumn();
+        return q('SELECT 1 FROM price_tiers WHERE group_id = ? AND hours = ? AND id <> ?', [$groupId, $hours, $idExcept])->fetchColumn();
     }
 
     public static function update($hours, $price, $kmIncluded, $id): void
@@ -30,13 +30,13 @@ final class PriceTierRepository
         q('UPDATE price_tiers SET hours = ?, price = ?, km_included = ? WHERE id = ?', [$hours, $price, $kmIncluded, $id]);
     }
 
-    public static function insert($hours, $price, $kmIncluded): void
+    public static function insert($groupId, $hours, $price, $kmIncluded): void
     {
-        q('INSERT INTO price_tiers (hours, price, km_included) VALUES (?, ?, ?)', [$hours, $price, $kmIncluded]);
+        q('INSERT INTO price_tiers (group_id, hours, price, km_included) VALUES (?, ?, ?, ?)', [$groupId, $hours, $price, $kmIncluded]);
     }
 
-    public static function all(): array
+    public static function all($groupId): array
     {
-        return q('SELECT * FROM price_tiers ORDER BY hours')->fetchAll();
+        return q('SELECT * FROM price_tiers WHERE group_id = ? ORDER BY hours', [$groupId])->fetchAll();
     }
 }

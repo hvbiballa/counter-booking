@@ -24,10 +24,11 @@ final class ChargesController
             abort(404, 'Booking not found.');
         }
         $back = 'bookings/view.php?id=' . $id;
+        $rates = booking_rates($b);
 
         switch (post('action')) {
             case 'add':
-                // Reason: Saman (Summon) needs time + location + amount; Late Return needs full hours (RM9 each);
+                // Reason: Saman (Summon) needs time + location + amount; Late Return needs full hours (the booking's rate for each);
                 // Other needs a reason + amount.
                 $type = post('type');
                 if (!isset(charge_reasons()[$type])) {
@@ -47,8 +48,8 @@ final class ChargesController
                     if ($hours < 1 || $hours > 720) {
                         $err = 'Enter the number of full hours late (1 or more).';
                     } else {
-                        $amount = late_fee($hours);
-                        $desc = late_fee_description($hours);
+                        $amount = late_fee($hours, $rates);
+                        $desc = late_fee_description($hours, $rates);
                     }
                 } else {
                     $amount = to_money(str_replace(',', '', post('amount')));
@@ -91,8 +92,8 @@ final class ChargesController
                     flash('info', 'An extra km charge is already on this booking. Waive it first to add a new one.');
                     redirect($back . '#charges');
                 }
-                $amount = extra_km_fee($d['over']);
-                $desc = extra_km_description($d['over'], $d['allowance']);
+                $amount = extra_km_fee($d['over'], $rates);
+                $desc = extra_km_description($d['over'], $d['allowance'], $rates);
                 add_charge($id, 'extra_km', $desc, $amount, false, (int) $user['id']);
                 log_activity('charge.add', 'Added Extra km charge of ' . money($amount) . ' to #' . $id . ' (' . $b['full_name'] . '): ' . $desc, 'booking', $id);
                 flash('success', 'Extra km charge added: ' . money($amount) . '.');

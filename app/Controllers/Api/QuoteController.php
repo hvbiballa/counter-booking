@@ -22,6 +22,9 @@ final class QuoteController
             'hours'       => to_uint(get('hours')),
             'promo_code'  => get('promo_code'),
             'booking_id'  => (int) get('booking_id'),
+            'car_price'    => get('car_price'),
+            'pickup_place' => place_input(get('pickup_place'), get('pickup_place_other')),
+            'return_place' => place_input(get('return_place'), get('return_place_other')),
         ]);
 
         $pickup = parse_dt_local(get('pickup'));
@@ -43,6 +46,8 @@ final class QuoteController
 
         json_out([
             'change'        => $change,
+            'car_place'     => $quote['car_place'],
+            'price_choice'  => $quote['price_choice'] ? array_map(fn($v) => $v === null ? '–' : money($v), $quote['price_choice']) : null,
             'busy_car_ids'  => $busy,
             'close_car_ids' => array_values(array_diff($close, $busy)), // free, but inside the gap between rentals
             'errors'        => $quote['errors'],

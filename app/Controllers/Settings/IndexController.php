@@ -3,6 +3,7 @@
 namespace App\Controllers\Settings;
 
 use App\Repositories\CarRepository;
+use App\Repositories\LocationRepository;
 use App\Repositories\NotificationRepository;
 use Throwable;
 use UploadError;
@@ -25,6 +26,7 @@ final class IndexController
             'home'     => ['Your site', 'Home page', 'bi-house', 'Headline, photo, sections, questions'],
             'contact'  => ['Your site', 'Contact details', 'bi-telephone', 'Phone, location, opening hours, social media'],
             'online'   => ['Bookings', 'Online booking', 'bi-globe2', 'On or off, who confirms, limits'],
+            'places'   => ['Bookings', 'Locations', 'bi-geo-alt', 'Where cars are picked up and returned'],
             'rules'    => ['Bookings', 'Rental rules', 'bi-sliders', 'Gap between rentals, car photos'],
             'fees'     => ['Bookings', 'Extra fees', 'bi-percent', 'Late return, busy days'],
             'payment'  => ['Bookings', 'Online payment', 'bi-qr-code', 'DuitNow QR, bank details'],
@@ -81,6 +83,9 @@ final class IndexController
                 'online_max_days' => ['int', 'How far ahead', 1, 365],
                 'online_max_hours' => ['int', 'Longest online booking', 1, 720],
                 'ask_faculty' => ['check'],
+            ],
+            'places' => [
+                'locations_on' => ['check'],
             ],
             'rules' => [
                 'rental_gap_on' => ['check'],
@@ -248,6 +253,49 @@ final class IndexController
                     flash('success', $changed ? 'Saved.' : 'Nothing changed.');
                     redirect($here);
                 }
+            } elseif ($action === 'place_save' && $tab === 'places') {
+                $id   = (int) post('id');
+                $was  = $id ? LocationRepository::find($id) : null;
+                $name = mb_substr(trim(preg_replace('/\s+/u', ' ', post('name'))), 0, 100);
+                $addr = mb_substr(trim(post('address')), 0, 255);
+                $map  = mb_substr(trim(post('maps_url')), 0, 500);
+                if ($id && !$was) {
+                    $errors[] = 'That location no longer exists.';
+                } elseif ($name === '' || $name === '__other') {
+                    $errors[] = 'Give the location a name.';
+                } elseif (LocationRepository::nameTaken($name, $id)) {
+                    $errors[] = 'There is already a location with this name.';
+                }
+                if ($map !== '' && safe_link($map) === '') {
+                    $errors[] = 'The map link must start with https://';
+                }
+                if (!$errors) {
+                    if ($was) {
+                        db()->beginTransaction();
+                        LocationRepository::update($name, $addr, $map, $id);
+                        if ($was['name'] !== $name) {
+                            LocationRepository::renameEverywhere($was['name'], $name);
+                        }
+                        db()->commit();
+                    } else {
+                        LocationRepository::insert($name, $addr, $map);
+                    }
+                    log_activity('settings.save', ($was ? 'Changed the location ' . $was['name'] . ($was['name'] !== $name ? ' to ' . $name : '') : 'Added the location ' . $name));
+                    flash('success', $was ? 'Location saved.' : 'Location added.');
+                    redirect($here);
+                }
+            } elseif ($action === 'place_delete' && $tab === 'places') {
+                $was = LocationRepository::find((int) post('id'));
+                if (!$was) {
+                    $errors[] = 'That location no longer exists.';
+                } elseif (LocationRepository::inUse($was['name'], place_same($was['name'], place_default()))) {
+                    $errors[] = 'A car is at ' . $was['name'] . ', or an open booking uses it. Move the car or change the booking first.';
+                } else {
+                    LocationRepository::delete($was['id']);
+                    log_activity('settings.save', 'Deleted the location ' . $was['name']);
+                    flash('success', 'Location deleted.');
+                    redirect($here);
+                }
             } elseif ($action === 'telegram_test') {
                 if (!telegram_ready()) {
                     $errors[] = 'Save the bot token and at least one chat ID first.';
@@ -374,6 +422,7 @@ final class IndexController
             $busyDays = count(array_filter(array_keys(weekday_names()), fn($n) => (float) $s['surcharge_' . $n] > 0));
             $state = [
                 'online'   => $s['online_enabled'] === '1' ? ['On', 'ok'] : ['Off', ''],
+                'places'   => locations_on() ? ['On', 'ok'] : ['Off', ''],
                 'rules'    => rental_gap_minutes() ? ['Gap: ' . gap_label(rental_gap_minutes()), 'ok'] : ['No gap', ''],
                 'fees'     => $busyDays ? [$busyDays . ' busy day' . ($busyDays === 1 ? '' : 's'), 'ok'] : ['', ''],
                 'payment'  => $s['duitnow_qr_file'] !== '' ? ['QR added', 'ok'] : ['No QR', ''],

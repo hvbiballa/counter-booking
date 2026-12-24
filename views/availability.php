@@ -146,10 +146,10 @@ require APP_ROOT . '/views/layout/header.php';
             <h3 class="section-title mb-0"><?= $freeCount ?> of <?= count($results) ?> cars free</h3>
             <small class="text-body-secondary"><?= e(format_range($pickup, $returnAt)) ?>. <a href="#timeline">See it on the timeline</a></small>
         </div>
-        <div class="text-end">
+        <?php if ($price): ?><div class="text-end">
             <div class="fw-bold fs-5"><?= money($price['price']) ?></div>
             <small class="text-body-secondary">before promo, <?= e($price['breakdown']) ?></small>
-        </div>
+        </div><?php endif; ?>
     </div>
 
     <div class="list-group mb-3">
@@ -163,7 +163,8 @@ require APP_ROOT . '/views/layout/header.php';
                     <?php endif; ?>
                     <div class="flex-grow-1 min-w-0">
                         <div class="fw-semibold text-truncate"><?= e($car['nickname']) ?> <span class="plate ms-1"><?= e($car['plate_no']) ?></span></div>
-                        <small class="text-body-secondary"><?= e($car['model']) ?></small>
+                        <small class="text-body-secondary"><?= e($car['model']) ?><?= $r['place'] !== '' ? ', at ' . e($r['place']) : '' ?></small>
+                        <?php if (!$price): ?><div class="small fw-semibold"><?= $r['price'] ? money($r['price']['price']) : 'Shortest rental ' . e(format_hours(min_rental_hours(price_tiers((int) $car['price_group_id'])))) ?></div><?php endif; ?>
                     </div>
                     <?php if ($r['free']): ?>
                         <a class="btn <?= $r['close'] ? 'btn-outline-primary' : 'btn-primary' ?> px-4" href="<?= e(url('bookings/form.php?' . http_build_query(['car_id' => $car['id'], 'pickup' => to_dt_local($pickup), 'hours' => $hours]))) ?>">Book</a>

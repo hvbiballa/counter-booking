@@ -29,11 +29,11 @@ require APP_ROOT . '/views/layout/header.php';
 <?php if ($cars && setting_on('home_show_cars')): ?>
 <section class="sec" id="cars">
     <div class="site-in">
-        <div class="sec-head"><h2>Our cars</h2><p>Same price whichever one you take.</p></div>
+        <div class="sec-head"><h2>Our cars</h2><?php if (!$differ): ?><p>Same price whichever one you take.</p><?php endif; ?></div>
         <ul class="car-grid">
             <?php foreach ($cars as $c): ?>
                 <li><?= car_picture($c) ?>
-                    <div class="car-cap"><strong><?= e($c['model']) ?></strong><span><?= (int) $c['year'] ?></span></div></li>
+                    <div class="car-cap"><strong><?= e($c['model']) ?></strong><span><?= (int) $c['year'] ?><?php if ($differ && ($own = price_tiers((int) $c['price_group_id']))): ?>, from <?= money_short(min(array_map(fn($t) => (float) $t['price'], $own))) ?><?php endif; ?></span></div></li>
             <?php endforeach; ?>
         </ul>
     </div>
@@ -43,23 +43,32 @@ require APP_ROOT . '/views/layout/header.php';
 <?php if ($tiers && setting_on('home_show_prices')): $start = isset($tiers[1]) ? min($sliderMax, (int) $tiers[1]['hours']) : $min; ?>
 <section class="sec sec-soft" id="prices">
     <div class="site-in price-in">
-        <div class="price-try" data-price-slider data-prices="<?= e(json_encode((object) price_list($sliderMax))) ?>" data-book="<?= e(url('book')) ?>">
+        <div class="price-try" data-price-slider data-prices="<?= e(json_encode((object) array_combine($groups, array_map(fn($g) => (object) price_list($sliderMax, $g), $groups)))) ?>" data-book="<?= e(url('book')) ?>">
             <h2>What will it cost?</h2>
+            <?php if ($differ): ?>
+            <label class="form-label" for="p_group">Kind of car</label>
+            <select class="form-select mb-3" id="p_group"><?php foreach ($groups as $g): ?><option value="<?= $g ?>"><?= e(price_groups()[$g]['name']) ?></option><?php endforeach; ?></select>
+            <?php endif; ?>
             <label class="price-label" for="p_hours">I need a car for <output id="p_label" for="p_hours"><?= e(hours_label($start)) ?></output></label>
             <input type="range" id="p_hours" min="<?= $min ?>" max="<?= $sliderMax ?>" value="<?= $start ?>">
-            <?php $p0 = calculate_price($start); ?>
+            <?php $p0 = calculate_price(max($start, min_rental_hours($tiers)), $tiers); ?>
             <div class="price-out" aria-live="polite"><strong id="p_price"><?= money_short($p0['price']) ?></strong><span id="p_km"><?= number_format($p0['km_allowance']) ?> km included</span></div>
             <?php if ($open): ?><a class="btn btn-primary btn-lg" id="p_book" href="<?= e(url('book?hours=' . $start)) ?>">Book this</a><?php endif; ?>
         </div>
         <div class="price-side">
+            <?php foreach ($groups as $g): $rates = group_rates($g); ?>
+            <div data-price-group="<?= $g ?>">
+            <?php if ($differ): ?><h3 class="h6"><?= e(price_groups()[$g]['name']) ?></h3><?php endif; ?>
             <table class="price-table">
                 <thead><tr><th scope="col">Package</th><th scope="col">Distance</th><th scope="col">Price</th></tr></thead>
-                <tbody><?php foreach ($tiers as $t): ?><tr><th scope="row"><?= e(hours_label((int) $t['hours'])) ?></th><td><?= number_format((int) $t['km_included']) ?> km</td><td><?= money_short($t['price']) ?></td></tr><?php endforeach; ?></tbody>
+                <tbody><?php foreach (price_tiers($g) as $t): ?><tr><th scope="row"><?= e(hours_label((int) $t['hours'])) ?></th><td><?= number_format((int) $t['km_included']) ?> km</td><td><?= money_short($t['price']) ?></td></tr><?php endforeach; ?></tbody>
             </table>
+            <p>Extra distance is <?= e(extra_km_rule_text($rates)) ?>. Late returns are <?= money_short($rates['late']) ?> for each full hour.</p>
+            </div>
+            <?php endforeach; ?>
             <p>You always get the cheapest mix of packages for your hours.<?php
                 $busy = array_filter(weekday_names(), fn($n) => (float) setting('surcharge_' . $n) > 0, ARRAY_FILTER_USE_KEY);
                 if ($busy): ?> Pickups on <?= e(implode(', ', array_map(fn($n, $d) => $d . ' add ' . (float) setting('surcharge_' . $n) . '%', array_keys($busy), $busy))) ?>.<?php endif; ?></p>
-            <p>Extra distance is <?= e(extra_km_rule_text()) ?>. Late returns are <?= money_short(LATE_FEE_PER_HOUR) ?> for each full hour.</p>
         </div>
     </div>
 </section>

@@ -28,6 +28,8 @@ final class CheckoutController
         $errors  = [];
         $mileage = (string) $b['current_mileage'];
         $tags    = [];
+        $place   = locations_on() ? ($b['pickup_place'] ?: car_place_at((int) $b['car_id'], $b['pickup_at'], $id)) : '';
+        $moves   = place_warnings($b);
         $needsReview = (int) $b['needs_review'] === 1;          // online booking, documents not verified: the check is required
         $unverified  = empty($b['docs_verified_at']);             // any customer whose IC/licence staff haven't verified yet
         $minPhotos   = setting_int('photos_min_pickup');
@@ -42,6 +44,7 @@ final class CheckoutController
         if (is_post() && !$errors) {
             $mileage = post('mileage_pickup');
             $km      = to_uint($mileage);
+            $place   = locations_on() ? (post_place('pickup_place') ?: $place) : '';
             $tags    = posted_tags(booking_tag_keys('pickup'));
             $errors  = array_merge($errors, tag_conflict_errors($tags));
             if ($needsReview && !isset($_POST['reviewed'])) {
@@ -70,6 +73,9 @@ final class CheckoutController
                         CustomerRepository::markVerified(now(), $user['id'], $b['customer_id']);
                     }
                     CarRepository::setMileage($km, $b['car_id']);
+                    if ($place !== '') {
+                        BookingRepository::setColumn('pickup_place', $place, $id);
+                    }
                     save_booking_tags($id, $tags, booking_tag_keys('pickup'), (int) current_user()['id']);
                     $pdo->commit();
                     [$saved, $photoErrors] = save_booking_photos($id, 'pickup', 'photos', (int) $user['id']);
@@ -80,7 +86,7 @@ final class CheckoutController
                         log_activity('customer.verified', 'Verified the IC and licence of ' . $b['full_name'] . ' at handover of #' . $id, 'customer', (int) $b['customer_id']);
                     }
                     log_activity('booking.checkout', 'Handed over ' . $b['nickname'] . ' (' . $b['plate_no'] . ') for #' . $id . ' to ' . $b['full_name']
-                        . ' at ' . number_format($km) . ' km' . ($tags ? '. Marked: ' . tag_labels($tags) : '') . ($saved ? ', ' . $saved . ' photo' . ($saved === 1 ? '' : 's') : ''), 'booking', $id);
+                        . ' at ' . number_format($km) . ' km' . ($place !== '' ? ', ' . $place : '') . ($tags ? '. Marked: ' . tag_labels($tags) : '') . ($saved ? ', ' . $saved . ' photo' . ($saved === 1 ? '' : 's') : ''), 'booking', $id);
                     flash('success', 'Car handed over. The booking is now ongoing.');
                 } else {
                     $pdo->rollBack();

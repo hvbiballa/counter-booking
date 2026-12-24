@@ -42,6 +42,12 @@ require APP_ROOT . '/views/layout/header.php';
                     </div>
                 </div>
             <?php endif; ?>
+            <?php if ($place !== ''): ?>
+            <div class="mb-3">
+                <?php foreach ($moves as $m): ?><div class="alert alert-warning py-2 small"><?= e($m) ?></div><?php endforeach; ?>
+                <?= place_field('pickup_place', 'Handed over at', $place) ?>
+            </div>
+            <?php endif; ?>
             <div class="mb-3">
                 <label class="form-label" for="mileage_pickup">Mileage at pickup (km)</label>
                 <input class="form-control form-control-lg" id="mileage_pickup" name="mileage_pickup" value="<?= e($mileage) ?>" inputmode="numeric" required autofocus>

@@ -9,6 +9,12 @@ $old->exec("INSERT INTO users (id, name, username, password_hash, role) VALUES (
       VALUES (1, 1, 1, '2026-01-01 10:00', 24, '2026-01-02 10:00', 90, '24h', 90, 'paid', '2026-01-03'), (2, 1, 1, '2026-02-01 10:00', 24, '2026-02-02 10:00', 90, '24h', 90, 'unpaid', '2026-02-03');
     INSERT INTO payments (booking_id, method, amount, recorded_by, paid_at) VALUES (1, 'cash', 90, 1, '2026-01-02 10:00')");
 test_import($old, APP_ROOT . '/database/migrate-v2.0.sql');
+test_import($old, APP_ROOT . '/database/migrate-v2.1.sql');
+same('bookings keep the fees that applied', ['1', 'RM 9.00', 'RM 8.00'], (function () use ($old) {
+    $b = $old->query('SELECT price_group_id, fee_rates FROM bookings WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+    $r = json_decode($b['fee_rates'], true);
+    return [(string) $b['price_group_id'], 'RM ' . $r['late'], 'RM ' . $r['ext']];
+})());
 $rows = $old->query('SELECT paid_amount, updated_at FROM bookings ORDER BY id')->fetchAll(PDO::FETCH_NUM);
 same('payments are carried over', [['90.00', '2026-01-03 00:00:00'], ['0.00', '2026-02-03 00:00:00']], $rows);
 same('old payments are rental payments', 'rental', $old->query('SELECT kind FROM payments')->fetchColumn());

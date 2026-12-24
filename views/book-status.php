@@ -20,8 +20,9 @@
                 <?= detail('Return', e(format_datetime($r['return_at']))) ?>
                 <?= detail('Duration', e(format_hours((int) $r['duration_hours']))) ?>
                 <?= detail('Price', '<strong>' . money($amount) . '</strong>' . (($r['payment_status'] ?? '') === 'paid' ? ' <span class="status st-completed">Paid</span>' : '')) ?>
-                <?php if (setting('business_address') !== ''): ?>
-                    <?= detail('Pickup location', e(setting('business_address')), 'col-12') ?>
+                <?php [$from, $to] = booking_places($r); if ($from !== ''): ?>
+                    <?= detail('Pickup location', $r['booking_id'] || $to === '' ? place_html($from) : e(place_public($from)), 'col-12') ?>
+                    <?php if ($to !== ''): ?><?= detail('Return the car to', place_html($to), 'col-12') ?><?php endif; ?>
                 <?php endif; ?>
             </div>
         </div></div>

@@ -13,7 +13,9 @@ final class HomeController
     {
         $publicPage = true;
         $cars   = CarRepository::forHomePage();
-        $tiers  = price_tiers();
+        $differ = prices_differ();
+        $groups = $differ ? price_groups_in_use() : [price_groups_in_use()[0]]; // price lists to show
+        $tiers  = price_tiers($groups[0]);
         $open   = online_enabled() && $tiers;
         $photo  = setting('home_photo_file');
         $wa     = setting('business_whatsapp');

@@ -66,6 +66,27 @@ CREATE TABLE customers (
 -- Cars
 -- status = operational state only. Availability is calculated from bookings.
 -- ---------------------------------------------------------------
+CREATE TABLE price_groups (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name           VARCHAR(60)  NOT NULL,
+    late_fee       DECIMAL(10,2) NOT NULL DEFAULT 9.00,  -- per full hour late
+    extra_km_first INT UNSIGNED  NOT NULL DEFAULT 50,    -- first km over the allowance, charged at extra_km_rate1
+    extra_km_rate1 DECIMAL(10,2) NOT NULL DEFAULT 0.60,
+    extra_km_rate2 DECIMAL(10,2) NOT NULL DEFAULT 1.00,  -- every km after those
+    extension_rate DECIMAL(10,2) NOT NULL DEFAULT 8.00,  -- per extra hour, when a rental is extended
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_price_groups_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE locations (
+    id       INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name     VARCHAR(100) NOT NULL,
+    address  VARCHAR(255) NOT NULL DEFAULT '',
+    maps_url VARCHAR(500) NOT NULL DEFAULT '',
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_locations_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE cars (
     id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
     nickname         VARCHAR(50)  NOT NULL,
@@ -76,12 +97,16 @@ CREATE TABLE cars (
     starting_mileage INT UNSIGNED NOT NULL DEFAULT 0,
     current_mileage  INT UNSIGNED NOT NULL DEFAULT 0,
     status           ENUM('active','maintenance','retired') NOT NULL DEFAULT 'active',
+    price_group_id   INT UNSIGNED NOT NULL DEFAULT 1,
+    place            VARCHAR(255) NOT NULL DEFAULT '',     -- where the car is: a location's name or an address
     road_tax_expiry  DATE NULL,
     insurance_expiry DATE NULL,
     created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_cars_plate_no (plate_no)
+    UNIQUE KEY uq_cars_plate_no (plate_no),
+    KEY idx_cars_price_group (price_group_id),
+    CONSTRAINT fk_cars_price_group FOREIGN KEY (price_group_id) REFERENCES price_groups (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------
@@ -90,13 +115,15 @@ CREATE TABLE cars (
 -- ---------------------------------------------------------------
 CREATE TABLE price_tiers (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    group_id   INT UNSIGNED NOT NULL DEFAULT 1,
     hours      SMALLINT UNSIGNED NOT NULL,
     price      DECIMAL(10,2) NOT NULL,
     km_included INT UNSIGNED NOT NULL DEFAULT 0,         -- distance allowance included in this package (km)
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_price_tiers_hours (hours)
+    UNIQUE KEY uq_price_tiers_hours (group_id, hours),
+    CONSTRAINT fk_price_tiers_group FOREIGN KEY (group_id) REFERENCES price_groups (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------
@@ -142,6 +169,10 @@ CREATE TABLE bookings (
     promotion_id    INT UNSIGNED NULL,
     discount        DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     final_price     DECIMAL(10,2) NOT NULL,
+    price_group_id  INT UNSIGNED NULL,               -- whose prices it was made with
+    fee_rates       VARCHAR(255) NULL,               -- JSON: late, extra km and extension rates, locked when booked
+    pickup_place    VARCHAR(255) NULL,
+    return_place    VARCHAR(255) NULL,
     mileage_pickup  INT UNSIGNED NULL,
     mileage_return  INT UNSIGNED NULL,
     rating          TINYINT UNSIGNED NULL,           -- staff rating of the customer (1-5)
@@ -297,6 +328,8 @@ CREATE TABLE booking_requests (
     pickup_at        DATETIME     NOT NULL,
     duration_hours   SMALLINT UNSIGNED NOT NULL,
     return_at        DATETIME     NOT NULL,
+    pickup_place     VARCHAR(255) NULL,
+    return_place     VARCHAR(255) NULL,
     promo_code       VARCHAR(30)  NULL,
     quoted_price     DECIMAL(10,2) NOT NULL,
     pay_method       ENUM('qr','counter') NOT NULL,
@@ -447,6 +480,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- ---------------------------------------------------------------
 -- Seed: current price list (editable later by admin)
 -- ---------------------------------------------------------------
+INSERT INTO price_groups (id, name) VALUES (1, 'Standard');
 INSERT INTO price_tiers (hours, price, km_included) VALUES
     (1,  8.00,  40),
     (6,  40.00, 180),

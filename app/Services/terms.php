@@ -14,12 +14,24 @@ function terms_business(): string
     return business_name();
 }
 
-/** Current prices and distance allowances, as stored in a version snapshot. */
+/** Current prices, distance allowances and fees of every price group, as stored in a version snapshot. */
 function terms_price_snapshot(): array
 {
-    return array_map(fn($t) => ['hours' => (int) $t['hours'], 'price' => number_format((float) $t['price'], 2, '.', ''),
-                                'km' => (int) $t['km_included']],
-        q('SELECT hours, price, km_included FROM price_tiers ORDER BY hours')->fetchAll());
+    $groups = [];
+    foreach (price_groups() as $id => $g) {
+        $tiers = array_map(fn($t) => ['hours' => (int) $t['hours'], 'price' => number_format((float) $t['price'], 2, '.', ''), 'km' => (int) $t['km_included']], price_tiers((int) $id));
+        if ($tiers) {
+            $groups[] = ['id' => (int) $id, 'name' => $g['name'], 'rates' => group_rates((int) $id), 'tiers' => $tiers];
+        }
+    }
+    return ['groups' => $groups];
+}
+
+/** The price groups of a snapshot. Versions saved before v2.1 are one plain list, with the fees that were fixed then. */
+function terms_groups(array $prices): array
+{
+    return $prices['groups'] ?? ($prices ? [['id' => PRICE_GROUP_STANDARD, 'name' => '', 'tiers' => $prices,
+        'rates' => ['late' => '9.00', 'first' => 50, 'rate1' => '0.60', 'rate2' => '1.00', 'ext' => null]]] : []);
 }
 
 /** Km included in a package, also for versions saved when allowances were set per hour. */
@@ -84,25 +96,48 @@ function terms_record_price_change(?int $userId): void
 /** Short description of what changed between two price snapshots. */
 function terms_price_diff(array $old, array $new): string
 {
-    $o = array_column($old, null, 'hours');
-    $n = array_column($new, null, 'hours');
+    $old = array_column(terms_groups($old), null, 'id');
+    $new = array_column(terms_groups($new), null, 'id');
     $parts = [];
-    foreach ($n as $h => $t) {
-        if (!isset($o[$h])) {
-            $parts[] = $h . 'h added (' . money($t['price']) . ', ' . number_format(terms_tier_km($t)) . ' km)';
+    foreach ($new as $id => $g) {
+        if (!isset($old[$id])) {
+            $parts[] = 'price group ' . $g['name'] . ' added';
             continue;
         }
-        if ($o[$h]['price'] !== $t['price']) {
-            $parts[] = $h . 'h ' . money($o[$h]['price']) . ' → ' . money($t['price']);
+        $in = count($new) > 1 ? $g['name'] . ' ' : '';
+        if ($old[$id]['name'] !== '' && $old[$id]['name'] !== $g['name']) {
+            $parts[] = $old[$id]['name'] . ' renamed ' . $g['name'];
         }
-        if (terms_tier_km($o[$h]) !== terms_tier_km($t)) {
-            $parts[] = $h . 'h ' . number_format(terms_tier_km($o[$h])) . ' → ' . number_format(terms_tier_km($t)) . ' km';
+        $o = array_column($old[$id]['tiers'], null, 'hours');
+        $n = array_column($g['tiers'], null, 'hours');
+        foreach ($n as $h => $t) {
+            if (!isset($o[$h])) {
+                $parts[] = $in . $h . 'h added (' . money($t['price']) . ', ' . number_format(terms_tier_km($t)) . ' km)';
+                continue;
+            }
+            if ($o[$h]['price'] !== $t['price']) {
+                $parts[] = $in . $h . 'h ' . money($o[$h]['price']) . ' → ' . money($t['price']);
+            }
+            if (terms_tier_km($o[$h]) !== terms_tier_km($t)) {
+                $parts[] = $in . $h . 'h ' . number_format(terms_tier_km($o[$h])) . ' → ' . number_format(terms_tier_km($t)) . ' km';
+            }
+        }
+        foreach (array_diff_key($o, $n) as $h => $_) {
+            $parts[] = $in . $h . 'h removed';
+        }
+        [$a, $b] = [$old[$id]['rates'], $g['rates']];
+        if ($a['late'] !== $b['late']) {
+            $parts[] = $in . 'late fee ' . money($a['late']) . ' → ' . money($b['late']);
+        }
+        if (extra_km_rule_text($a) !== extra_km_rule_text($b)) {
+            $parts[] = $in . 'extra km now ' . extra_km_rule_text($b);
+        }
+        if ($a['ext'] !== $b['ext']) {
+            $parts[] = $in . 'extra time ' . ($a['ext'] !== null ? money($a['ext']) . ' → ' : '') . money($b['ext']) . ' per hour';
         }
     }
-    foreach ($o as $h => $t) {
-        if (!isset($n[$h])) {
-            $parts[] = $h . 'h removed';
-        }
+    foreach (array_diff_key($old, $new) as $g) {
+        $parts[] = 'price group ' . $g['name'] . ' removed';
     }
     return $parts ? implode('; ', $parts) : 'no visible change';
 }
@@ -125,44 +160,56 @@ function terms_allowance_example(array $prices): string
     return $max ? $line . 'Longer rentals: each full ' . format_hours($max) . ' gets ' . number_format(km_allowance($max, $prices)) . ' km, plus the distance for the hours left over' : '';
 }
 
-/** Price and distance table (HTML). */
+/** Price, distance and fee tables (HTML), one for each price group. */
 function terms_price_table(array $prices): string
 {
-    if (!$prices) {
-        return '';
-    }
-    $html = '<div class="table-responsive"><table class="table table-sm price-table"><thead><tr>'
-          . '<th>Package</th><th class="text-end">Price</th><th class="text-end">Distance allowance</th></tr></thead><tbody>';
-    foreach ($prices as $t) {
-        $h = (int) $t['hours'];
-        $html .= '<tr><td>' . e(format_hours($h)) . '</td><td class="text-end fw-semibold">' . money($t['price']) . '</td>'
-               . '<td class="text-end">' . number_format(terms_tier_km($t)) . ' km</td></tr>';
-    }
-    $html .= '</tbody></table></div>';
-    // Weekday surcharges and extra fees from Settings (shown with the current prices only).
-    if (function_exists('setting') && $prices == terms_price_snapshot()) {
-        $min   = min_rental_hours($prices);
-        $extra = ['Shortest rental: ' . format_hours($min)];
-        if ($line = terms_allowance_example($prices)) {
-            $extra[] = $line;
+    $groups = terms_groups($prices);
+    $list = fn(array $lines) => $lines ? '<ul class="small">' . implode('', array_map(fn($x) => '<li>' . e($x) . '</li>', $lines)) . '</ul>' : '';
+    $html = '';
+    foreach ($groups as $g) {
+        if (count($groups) > 1) {
+            $html .= '<h3 class="h6 mt-3">' . e($g['name']) . '</h3>';
         }
+        $html .= '<div class="table-responsive"><table class="table table-sm price-table"><thead><tr>'
+              . '<th>Package</th><th class="text-end">Price</th><th class="text-end">Distance allowance</th></tr></thead><tbody>';
+        foreach ($g['tiers'] as $t) {
+            $html .= '<tr><td>' . e(format_hours((int) $t['hours'])) . '</td><td class="text-end fw-semibold">' . money($t['price']) . '</td>'
+                   . '<td class="text-end">' . number_format(terms_tier_km($t)) . ' km</td></tr>';
+        }
+        $html .= '</tbody></table></div>' . $list(array_filter([
+            'Shortest rental: ' . format_hours(min_rental_hours($g['tiers'])),
+            terms_allowance_example($g['tiers']),
+            'Late return: ' . money($g['rates']['late']) . ' for each full hour late',
+            'Distance over the allowance: ' . extra_km_rule_text($g['rates']),
+            $g['rates']['ext'] !== null ? 'More time during a rental, if the car is free: ' . money($g['rates']['ext']) . ' for each extra hour' : '',
+        ]));
+    }
+    // From Settings: shown with the current prices only.
+    if ($groups && array_column($groups, 'tiers') == array_column(terms_groups(terms_price_snapshot()), 'tiers')) {
+        $extra = [];
         foreach (weekday_names() as $n => $day) {
             $pct = (float) setting('surcharge_' . $n);
             if ($pct > 0) {
                 $extra[] = $day . ' pickups: +' . rtrim(rtrim(number_format($pct, 1), '0'), '.') . '%';
             }
         }
-        if (function_exists('late_fee')) {
-            $extra[] = 'Late return: ' . money(LATE_FEE_PER_HOUR) . ' for each full hour late'
-                . (setting_on('late_fee_auto') && setting_int('late_grace_minutes') ? ', after ' . setting_int('late_grace_minutes') . ' minutes of grace' : '');
-            $extra[] = 'Distance over the allowance: ' . extra_km_rule_text();
-            $extra[] = 'Traffic summons (saman) issued during the rental are charged to the customer';
+        if (setting_on('late_fee_auto') && setting_int('late_grace_minutes')) {
+            $extra[] = 'Late fees start after ' . setting_int('late_grace_minutes') . ' minutes of grace';
         }
-        if ($extra) {
-            $html .= '<ul class="small">' . implode('', array_map(fn($x) => '<li>' . e($x) . '</li>', $extra)) . '</ul>';
-        }
+        $extra[] = 'Traffic summons (saman) issued during the rental are charged to the customer';
+        $html .= $list($extra);
     }
     return $html;
+}
+
+/** Sentences in the terms that no longer fit the settings (the admin has to change the text). @return list<string> */
+function terms_outdated(): array
+{
+    $text = implode("\n", array_column(terms_current()['sections'], 'body'));
+    return array_keys(array_filter([
+        'Prices are the same for every car' => prices_differ() && stripos($text, 'same for every car') !== false,
+        'Return the car to our counter'     => locations_on() && stripos($text, 'return the car to our counter') !== false,
+    ]));
 }
 
 /** Render one section's text into safe HTML. */
@@ -249,14 +296,14 @@ TXT],
 - We may refuse a rental at our discretion, for example if the documents shown are not valid.
 TXT],
         ['title' => 'Bookings', 'body' => <<<TXT
-- Bookings are made at our counter for a specific car, a pickup time and a number of whole hours. The return time is the pickup time plus those hours.
+- Bookings are made for a specific car, a pickup time and a number of whole hours. The return time is the pickup time plus those hours.
 - The car is held for you only for the booked time. Another customer may have it right before or right after you.
 - A booking can be changed before pickup and before payment, if the car is free for the new time.
 - If you do not arrive at the pickup time, we may mark the booking as a no-show and give the car to another customer.
 - In rare cases, for example if a car needs urgent repair, we may offer you a different car or cancel the booking.
 TXT],
         ['title' => 'Prices and distance allowance', 'body' => <<<TXT
-Prices are the same for every car. We charge the cheapest combination of the packages below that covers your booked hours. For example, a 9-hour booking is charged as the 10-hour package if that is cheaper.
+The price depends on the car. We charge the cheapest combination of the packages below that covers your booked hours. For example, a 9-hour booking is charged as the 10-hour package if that is cheaper.
 
 {{price_table}}
 
@@ -274,7 +321,7 @@ TXT],
 TXT],
         ['title' => 'Pickup and return', 'body' => <<<TXT
 - At pickup, check the car with our staff and point out any existing damage. The mileage is recorded when you take the car and when you return it.
-- Return the car to our counter by the return time, during our opening hours, with the key and any items supplied with the car.
+- Return the car to the agreed return place by the return time, with the key and any items supplied with the car.
 - **Late return:** if you expect to be late, contact us before the return time. Late returns may be charged for the extra time and may affect future bookings, especially if another customer is waiting for the car.
 - **Fuel:** return the car with at least the same fuel level as when you took it. If the level is lower, a refuelling charge may apply.
 - **Cleanliness:** return the car in a reasonably clean condition. A cleaning charge may apply if extra cleaning is needed.

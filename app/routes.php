@@ -86,7 +86,7 @@ function routes(): array
         ['admin/team/new',               'staff/edit.php'],
         ['admin/team/{id}/edit',         'staff/edit.php',        ROUTE_ID],
         ['admin/settings',               'settings/index.php'],
-        ['admin/settings/{tab}',         'settings/index.php',    ['tab' => 'brand|home|contact|online|rules|fees|payment|emails|telegram|security|system']],
+        ['admin/settings/{tab}',         'settings/index.php',    ['tab' => 'brand|home|contact|online|places|rules|fees|payment|emails|telegram|security|system']],
         ['admin/terms',                  'terms/edit.php'],
         ['admin/terms/history',          'terms/history.php'],
         ['admin/terms/versions/{id}',    'terms/version.php',     ROUTE_ID],

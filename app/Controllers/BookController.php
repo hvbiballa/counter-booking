@@ -108,30 +108,41 @@ final class BookController
         $carId     = (int) get('car');
         $qrReady   = setting('duitnow_qr_file') !== '';
 
-        // Price for this time (before any promo code).
-        $price = null;
+        // Price of a car for this time (before any promo code).
+        $priceOf = function (int $group) use ($hours, $pickup): array {
+            $p = calculate_price($hours, price_tiers($group));
+            $pct = weekday_surcharge_pct($pickup);
+            $sur = round((float) $p['price'] * $pct / 100, 2);
+            return ['base' => (float) $p['price'], 'surcharge' => $sur, 'pct' => $pct, 'total' => (float) $p['price'] + $sur,
+                    'breakdown' => $p['breakdown'], 'km' => $p['km_allowance']];
+        };
+        $places   = locations_on();
+        $price    = null; // the chosen car's price, or the price of any car when they all cost the same
+        $freeCars = [];
+        $car      = null;
         if ($checked && !$windowErr) {
             try {
-                $p = calculate_price($hours);
-                $pct = weekday_surcharge_pct($pickup);
-                $sur = round((float) $p['price'] * $pct / 100, 2);
-                $price = ['base' => (float) $p['price'], 'surcharge' => $sur, 'pct' => $pct, 'total' => (float) $p['price'] + $sur,
-                          'breakdown' => $p['breakdown'], 'km' => $p['km_allowance']];
+                $price = prices_differ() ? null : $priceOf(price_groups_in_use()[0]);
+                foreach (online_free_cars($pickup, $returnAt) as $c) {
+                    $c['price']    = $priceOf((int) $c['price_group_id']);
+                    $c['place_at'] = $places ? car_place_at((int) $c['id'], $pickup) : ''; // customers collect the car where it is
+                    $freeCars[] = $c;
+                    if ((int) $c['id'] === $carId) {
+                        $car = $c;
+                        $price = $c['price'];
+                    }
+                }
             } catch (Throwable $ex) {
                 $windowErr = 'Online booking is not available right now. Please contact us.';
-            }
-        }
-        $freeCars = ($checked && !$windowErr) ? online_free_cars($pickup, $returnAt) : [];
-        $car = null;
-        foreach ($freeCars as $c) {
-            if ((int) $c['id'] === $carId) {
-                $car = $c;
+                $freeCars = [];
+                $car = null;
             }
         }
 
         // Details form
         $form = ['full_name' => '', 'id_type' => 'ic', 'id_number' => '', 'phone' => '', 'email' => '', 'license_expiry' => '',
-                 'faculty' => '', 'emergency_name' => '', 'emergency_phone' => '', 'promo_code' => '', 'pay_method' => 'counter'];
+                 'faculty' => '', 'emergency_name' => '', 'emergency_phone' => '', 'promo_code' => '', 'pay_method' => 'counter',
+                 'return_place' => $car && $places ? (place_listed($car['place_at'])['name'] ?? place_default()) : ''];
 
         $me = current_customer(); // logged in to a customer account: details come from the account
 
@@ -205,6 +216,9 @@ final class BookController
             if ($form['emergency_phone'] !== '' && !preg_match('/^\+?[0-9 ()-]{7,20}$/', $form['emergency_phone'])) {
                 $bad('emergency_phone', 'Enter a valid phone number, or leave it empty.');
             }
+            if ($places && !place_listed($form['return_place'])) { // only places from the list
+                $bad('return_place', 'Choose where you will return the car.');
+            }
             if (!isset($_POST['accept_terms'])) {
                 $bad('accept_terms', 'Please read and accept the terms of use.');
             }
@@ -264,6 +278,7 @@ final class BookController
                     'emergency_name' => $form['emergency_name'] ?: null, 'emergency_phone' => $form['emergency_phone'] ?: null,
                     'ic_file' => $files['ic_file'] ?? null, 'license_file' => $files['license_file'] ?? null,
                     'car_id' => (int) $car['id'], 'pickup_at' => $pickup, 'duration_hours' => $hours, 'return_at' => $returnAt,
+                    'pickup_place' => $places ? $car['place_at'] : null, 'return_place' => $places ? place_listed($form['return_place'])['name'] : null,
                     'promo_code' => $promo ? $promo['code'] : null, 'quoted_price' => number_format($total, 2, '.', ''),
                     'pay_method' => $form['pay_method'], 'via_account' => $me ? 1 : 0, 'proof_file' => $files['proof_file'] ?? null,
                     'proof_at' => !empty($files['proof_file']) ? now() : null,
@@ -341,7 +356,7 @@ final class BookController
                     } elseif ($req['email']) {
                         email_customer($req['email'], 'request_received', 'r' . $req['id'], 'We received your booking request',
                             'Hi ' . first_name($req['full_name']) . ",\n\nThank you. We received your booking request and will confirm it soon. You pay when you return the car."
-                            . "\n\n" . $car['nickname'] . ', ' . format_range($pickup, $returnAt) . "\n\nCheck your booking any time:\n" . app_link($me ? 'my/index.php' : 'book.php?ref=' . $req['token']));
+                            . "\n\n" . $car['nickname'] . ', ' . format_range($pickup, $returnAt) . ($places ? "\nPickup at: " . place_public($req['pickup_place']) . "\nReturn to: " . $req['return_place'] : '') . "\n\nCheck your booking any time:\n" . app_link($me ? 'my/index.php' : 'book.php?ref=' . $req['token']));
                     }
                     unset($_SESSION['guest_lookup']);
                     if ($me) {

@@ -355,13 +355,16 @@ function hours_label(int $h): string
 }
 
 /** Whole-hour price list for the live price in the browser: {hours: [price, km]}. The server always works the price out again. */
-function price_list(int $max): array
+function price_list(int $max, ?int $group = null): array
 {
     $out = [];
-    if (price_tiers()) {
-        for ($h = min_rental_hours(); $h <= $max; $h++) {
-            $p = calculate_price($h);
-            $out[$h] = [(float) $p['price'], $p['km_allowance']];
+    foreach ($group ? [$group] : price_groups_in_use() as $g) { // no group: the cheapest car
+        $tiers = price_tiers($g);
+        for ($h = min_rental_hours($tiers); $tiers && $h <= $max; $h++) {
+            $p = calculate_price($h, $tiers);
+            if (!isset($out[$h]) || (float) $p['price'] < $out[$h][0]) {
+                $out[$h] = [(float) $p['price'], $p['km_allowance']];
+            }
         }
     }
     return $out;
@@ -414,7 +417,7 @@ function trip_form(?string $pickup, ?int $hours, string $button): string
     $min   = min_rental_hours();
     $max   = max($min, setting_int('online_max_hours'));
     $hours = $hours ?: max($min, min($max, 6));
-    $chips = array_column(price_tiers(), 'hours');
+    $chips = array_column(array_merge(...array_map('price_tiers', price_groups_in_use())), 'hours');
     $chips = array_values(array_unique(array_filter(array_map('intval', array_merge($chips, [48, 72])), fn($h) => $h >= $min && $h <= $max)));
     sort($chips);
     $sur = [];
@@ -423,7 +426,7 @@ function trip_form(?string $pickup, ?int $hours, string $button): string
     }
     $t = strtotime($pickup);
     ob_start(); ?>
-    <form class="trip-form" action="<?= e(url('book')) ?>" data-trip data-prices="<?= e(json_encode((object) price_list($max))) ?>" data-surcharge="<?= e(json_encode($sur)) ?>">
+    <form class="trip-form" action="<?= e(url('book')) ?>" data-trip<?= prices_differ() ? ' data-from' : '' ?> data-prices="<?= e(json_encode((object) price_list($max))) ?>" data-surcharge="<?= e(json_encode($sur)) ?>">
         <div class="tf-row">
             <div><label class="form-label" for="t_date">Pickup date</label>
                 <input class="form-control" type="date" id="t_date" name="date" value="<?= e(date('Y-m-d', $t)) ?>" min="<?= e(today()) ?>" max="<?= e(date('Y-m-d', strtotime('+' . max(1, setting_int('online_max_days')) . ' days'))) ?>" required></div>

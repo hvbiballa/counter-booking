@@ -35,6 +35,8 @@ function build_quote(array $in): array
         'promotion' => null, 'discount' => '0.00', 'final_price' => null,
         'customer' => null, 'car' => null, 'conflicts' => [],
         'same_price' => false, // an existing booking whose agreed price stays
+        'price_choice' => null, // the car changes to one with other prices: ['old' => total, 'new' => total] to choose from
+        'price_group_id' => null, 'fee_rates' => null, 'pickup_place' => null, 'return_place' => null, 'car_place' => null,
     ];
 
     // Changing a booking: what stays the same keeps its agreed price and isn't checked again.
@@ -53,7 +55,7 @@ function build_quote(array $in): array
     }
 
     if ($in['car_id']) {
-        $out['car'] = q('SELECT id, nickname, plate_no, status FROM cars WHERE id = ?', [$in['car_id']])->fetch() ?: null;
+        $out['car'] = q('SELECT id, nickname, plate_no, status, price_group_id FROM cars WHERE id = ?', [$in['car_id']])->fetch() ?: null;
     }
     if (!$out['car']) {
         $out['errors'][] = 'Select a car.';
@@ -61,31 +63,64 @@ function build_quote(array $in): array
         $out['errors'][] = 'This car is ' . $out['car']['status'] . ' and cannot be booked.';
     }
 
+    // Whose prices count: the car's price group. A booking keeps its own group; when it moves to a car
+    // of another group, staff choose ('car_price' => old | new).
+    $groupId = $out['car'] ? (int) ($in['price_group_id'] ?? $out['car']['price_group_id']) : null;
+    if ($old && $out['car']) {
+        $was = booking_price_group($old);
+        if (!$sameCar && $was !== $groupId) {
+            if (!isset($in['choosing'])) {
+                $try = fn(string $c) => build_quote(['car_price' => $c, 'choosing' => true] + $in)['final_price'];
+                $out['price_choice'] = ['old' => $try('old'), 'new' => $try('new')];
+            }
+            if (($in['car_price'] ?? '') === 'old') {
+                $groupId = $was;
+            } else {
+                $samePrice = false;
+            }
+        } else {
+            $groupId = $was;
+        }
+    }
+    $out['price_group_id'] = $groupId;
+    $out['fee_rates'] = $old && $old['fee_rates'] && $groupId === booking_price_group($old) ? $old['fee_rates'] : json_encode(group_rates($groupId));
+    if ($groupId === null && !prices_differ()) {
+        $groupId = price_groups_in_use()[0]; // no car chosen yet, but every car costs the same
+    }
+    $tiers = $groupId ? price_tiers($groupId) : null;
+
     if (!$in['pickup_at']) {
         $out['errors'][] = 'Enter a valid pickup date and time.';
     }
     if (!$in['hours'] || $in['hours'] < 1 || $in['hours'] > 720) {
         $out['errors'][] = 'Duration must be a whole number of hours between 1 and 720.';
-    } elseif ($in['hours'] < min_rental_hours() && !$sameHours) {
-        $out['errors'][] = 'The shortest rental is ' . format_hours(min_rental_hours()) . '.';
+    } elseif ($in['hours'] < min_rental_hours($tiers) && !$sameHours) {
+        $out['errors'][] = 'The shortest rental' . ($tiers && prices_differ() ? ' of this car' : '') . ' is ' . format_hours(min_rental_hours($tiers)) . '.';
     }
 
     if ($in['pickup_at'] && $in['hours'] && $in['hours'] >= 1 && $in['hours'] <= 720) {
         $out['return_at'] = add_hours($in['pickup_at'], $in['hours']);
 
         try {
-            $p = calculate_price($in['hours']);
-            $out['base_price']    = $p['price'];
-            $out['breakdown']     = $p['breakdown'];
-            $out['covered_hours'] = $p['covered_hours'];
-            $out['km_allowance']  = $p['km_allowance'];
-            // Weekday surcharge (Settings > Pricing), by the pickup day. 0% = none.
-            $pct = weekday_surcharge_pct($in['pickup_at']);
-            if ($pct > 0) {
-                $out['surcharge_pct'] = $pct;
-                $out['surcharge']     = number_format(round((float) $p['price'] * $pct / 100, 2), 2, '.', '');
+            // Same car prices and time, only the promo changes: the agreed price before promo stays (it may include extra hours).
+            $agreed = $sameTime && $groupId === booking_price_group($old) && abs(booking_price_settled($old) - (float) $old['final_price']) < 0.01;
+            $p = $agreed ? ['price' => $old['base_price'], 'breakdown' => $old['price_breakdown'], 'covered_hours' => null, 'km_allowance' => $old['km_allowance']]
+                : ($tiers === null ? null : calculate_price($in['hours'], $tiers));
+            if ($p) { // null: no car chosen yet, and prices depend on the car
+                $out['base_price']    = $p['price'];
+                $out['breakdown']     = $p['breakdown'];
+                $out['covered_hours'] = $p['covered_hours'];
+                $out['km_allowance']  = $p['km_allowance'];
+                // Weekday surcharge (Settings > Pricing), by the pickup day. 0% = none.
+                $pct = weekday_surcharge_pct($in['pickup_at']);
+                if ($agreed) {
+                    $out['surcharge']     = $old['surcharge'];
+                } elseif ($pct > 0) {
+                    $out['surcharge_pct'] = $pct;
+                    $out['surcharge']     = number_format(round((float) $p['price'] * $pct / 100, 2), 2, '.', '');
+                }
+                $out['final_price']   = number_format((float) $p['price'] + (float) $out['surcharge'], 2, '.', '');
             }
-            $out['final_price']   = number_format((float) $p['price'] + (float) $out['surcharge'], 2, '.', '');
         } catch (RuntimeException $ex) {
             $out['errors'][] = $ex->getMessage();
         }
@@ -112,6 +147,21 @@ function build_quote(array $in): array
             } elseif ($overdue && (int) $overdue['id'] !== $in['booking_id']) {
                 $out['warnings']['overdue'] = 'This car has not been returned yet from booking #' . $overdue['id']
                     . ' (' . $overdue['full_name'] . ', due ' . format_dt_short($overdue['return_at']) . ').';
+            }
+        }
+
+        // Places: where the car will be, unless another place is chosen.
+        if ($old) {
+            [$out['pickup_place'], $out['return_place']] = [$old['pickup_place'], $old['return_place']];
+        }
+        if ($out['car'] && locations_on() && $holdsCar) {
+            $out['car_place']    = car_place_at((int) $out['car']['id'], $in['pickup_at'], $in['booking_id']);
+            $out['pickup_place'] = ($in['pickup_place'] ?? '') ?: $out['car_place'];
+            $out['return_place'] = ($in['return_place'] ?? '') ?: $out['pickup_place'];
+            $move = place_warnings(['id' => $in['booking_id'], 'car_id' => $out['car']['id'], 'status' => $old['status'] ?? 'confirmed', 'pickup_at' => $in['pickup_at'],
+                'return_at' => $out['return_at'], 'pickup_place' => $out['pickup_place'], 'return_place' => $out['return_place']]);
+            if ($move) {
+                $out['warnings']['place'] = implode(' ', $move);
             }
         }
 

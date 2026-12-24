@@ -31,6 +31,8 @@ final class ViewController
         $licenseWarning = $b['license_expiry'] < substr($b['return_at'], 0, 10) && in_array($b['status'], ['confirmed', 'ongoing'], true);
         $overdue        = $b['status'] === 'ongoing' && $b['return_at'] < now();
         $tags           = booking_tags($id);
+        $rates          = booking_rates($b);
+        $moves          = place_warnings($b);
         $charges        = booking_charges($id);
         $chargesDue     = charges_due($id);
         $photos         = booking_photos($id);

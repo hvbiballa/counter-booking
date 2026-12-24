@@ -48,13 +48,18 @@ $section = function (string $heading, array $rows, string $emptyText, string $ac
 
 <div class="cols mt-4">
 <div class="c-side">
-<?php if ($onlineWaiting || (int) $chargesDue['n'] || $cashUnclosed || $cronLate): ?>
+<?php if ($onlineWaiting || $toMove || (int) $chargesDue['n'] || $cashUnclosed || $cronLate): ?>
     <div class="list-group mb-4">
         <?php if ($onlineWaiting): ?>
             <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="<?= e(url('bookings/requests.php')) ?>">
                 <i class="bi bi-globe2 text-primary" aria-hidden="true"></i><span class="flex-grow-1"><strong><?= $onlineWaiting ?> online booking<?= $onlineWaiting === 1 ? '' : 's' ?></strong> waiting for you (to approve, a payment screenshot to check, or more time asked)</span><i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
             </a>
         <?php endif; ?>
+        <?php foreach ($toMove as $m): ?>
+            <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="<?= e(url('bookings/view.php?id=' . $m['id'])) ?>">
+                <i class="bi bi-geo-alt text-warning" aria-hidden="true"></i><span class="flex-grow-1">Move <strong><?= e($m['nickname']) ?></strong> from <?= e($m['from']) ?> to <?= e($m['pickup_place']) ?> before <?= e(format_dt_short($m['pickup_at'])) ?></span><i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
+            </a>
+        <?php endforeach; ?>
         <?php if ((int) $chargesDue['n']): ?>
             <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="<?= e(url('bookings/index.php?tab=unpaid')) ?>">
                 <i class="bi bi-receipt text-danger" aria-hidden="true"></i><span class="flex-grow-1"><strong><?= money($chargesDue['t']) ?></strong> in extra charges not collected yet (<?= (int) $chargesDue['n'] ?>)</span><i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>

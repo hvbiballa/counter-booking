@@ -73,8 +73,10 @@ function settings_defaults(): array
         // Who must use 2-step login: optional | admins | everyone
         'two_step_policy'       => 'optional',
 
-        // Extra fees at return. Rates are fixed (see app/Services/charges.php):
-        // late RM9 per full hour; extra km RM0.60/km for the first 50 km over, then RM1/km (always added).
+        // Pickup and drop-off locations (needs at least one in the list)
+        'locations_on'          => '0',
+
+        // Extra fees at return. The rates are part of the price groups (Pricing).
         'late_fee_auto'         => '0',  // add the late return fee automatically at return
         'late_grace_minutes'    => '30',
 

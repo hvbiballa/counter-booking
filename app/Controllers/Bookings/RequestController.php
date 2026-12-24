@@ -4,6 +4,7 @@ namespace App\Controllers\Bookings;
 
 use App\Repositories\BookingRepository;
 use App\Repositories\BookingRequestRepository;
+use App\Repositories\CarRepository;
 use App\Repositories\CustomerRepository;
 use RuntimeException;
 
@@ -43,7 +44,17 @@ final class RequestController
                     $r['customer_id'] = $matched ? (int) $matched['id'] : null;
                     // Documents not verified yet: staff must check the originals at hand-over.
                     $verifiedNow = $matched && customer_verified($matched) && !$r['ic_file'] && !$r['license_file'];
-                    [$bookingId, $err] = online_make_booking($r, $carId, (int) $user['id'], !$verifiedNow);
+                    if (locations_on()) {
+                        $r['pickup_place'] = post_place('pickup_place') ?: $r['pickup_place'];
+                        $r['return_place'] = post_place('return_place') ?: $r['return_place'];
+                    }
+                    // Another car with other prices: staff choose which price counts.
+                    $asked = (int) CarRepository::find($r['car_id'])['price_group_id'];
+                    $given = (int) (CarRepository::find($carId)['price_group_id'] ?? $asked);
+                    if ($asked !== $given && !in_array(post('car_price'), ['old', 'new'], true)) {
+                        throw new RuntimeException('This car has other prices. Choose which price to use.');
+                    }
+                    [$bookingId, $err] = online_make_booking($r, $carId, (int) $user['id'], !$verifiedNow, $asked !== $given && post('car_price') === 'old' ? $asked : null);
                     if ($err) {
                         throw new RuntimeException($err);
                     }
@@ -60,6 +71,9 @@ final class RequestController
                         flash('warning', 'This car is not back yet from booking #' . $late['id'] . ' (' . $late['full_name'] . ', due ' . format_dt_short($late['return_at']) . ').');
                     }
                     foreach (gap_warnings((int) $done['car_id'], $done['pickup_at'], $done['return_at'], (int) $bookingId) as $w) {
+                        flash('warning', $w);
+                    }
+                    foreach (place_warnings(BookingRepository::findFull($bookingId)) as $w) {
                         flash('warning', $w);
                     }
                     flash('success', 'Approved. Booking #' . $bookingId . ' created.' . ($r['proof_file'] ? ' The customer uploaded a payment screenshot: record the payment once you see it in the account.' : ''));
@@ -93,6 +107,13 @@ final class RequestController
 
         $returnLate = $r['license_expiry'] < substr($r['return_at'], 0, 10);
         $freeCars = $r['status'] === 'pending' && strtotime($r['pickup_at']) > time() - 3600 ? online_free_cars($r['pickup_at'], $r['return_at'], true) : [];
+        $groupOf = array_map('intval', array_column($freeCars, 'price_group_id', 'id'));
+        $askedGroup = (int) CarRepository::find($r['car_id'])['price_group_id'];
+        $groupPrice = [];
+        foreach (array_unique(array_merge($groupOf, [$askedGroup])) as $g) { // before any promo code
+            $p = (float) calculate_price((int) $r['duration_hours'], price_tiers($g))['price'];
+            $groupPrice[$g] = $p + round($p * weekday_surcharge_pct($r['pickup_at']) / 100, 2);
+        }
         $closeCars = $freeCars && rental_gap_minutes() ? busy_car_ids($r['pickup_at'], $r['return_at'], 0, rental_gap_minutes()) : []; // free, but inside the gap
         $overdue  = overdue_cars();
         $lateCar  = $r['status'] === 'pending' ? ($overdue[(int) $r['car_id']] ?? null) : null;

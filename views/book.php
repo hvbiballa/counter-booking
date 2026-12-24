@@ -25,14 +25,14 @@ require APP_ROOT . '/views/layout/header.php';
     <?php elseif ($step === 2): ?>
     <!-- Step 2: which car -->
     <div class="trip-line mt-4">
-        <div><strong><?= e(format_range($pickup, $returnAt)) ?></strong><small><?= e(hours_label($hours)) ?>, <?= number_format($price['km']) ?> km included</small></div>
+        <div><strong><?= e(format_range($pickup, $returnAt)) ?></strong><small><?= e(hours_label($hours)) ?><?= $price ? ', ' . number_format($price['km']) . ' km included' : '' ?></small></div>
         <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#changeTime" aria-expanded="false" aria-controls="changeTime">Change time</button>
         <div class="collapse" id="changeTime"><?= trip_form($pickup, $hours, 'Update') ?></div>
     </div>
     <div class="pick-head" id="cars">
         <h1 class="page-title"><?= $freeCars ? count($freeCars) . ' car' . (count($freeCars) === 1 ? '' : 's') . ' free' : 'No cars free' ?></h1>
-        <div class="text-sm-end"><div class="pick-price"><?= money_short($price['total']) ?></div>
-            <small><?= $price['surcharge'] > 0 ? 'any car, includes ' . e(date('l', strtotime($pickup))) . ' +' . (float) $price['pct'] . '%' : 'total, any car' ?></small></div>
+        <?php if ($price): ?><div class="text-sm-end"><div class="pick-price"><?= money_short($price['total']) ?></div>
+            <small><?= $price['surcharge'] > 0 ? 'any car, includes ' . e(date('l', strtotime($pickup))) . ' +' . (float) $price['pct'] . '%' : 'total, any car' ?></small></div><?php endif; ?>
     </div>
     <?php if (!$freeCars): ?>
         <p>Every car is booked for part of that time. A different time or fewer hours may work.</p>
@@ -42,7 +42,7 @@ require APP_ROOT . '/views/layout/header.php';
             <?php foreach ($freeCars as $c): ?>
                 <a class="pick" href="<?= e(url(trip_url($pickup, $hours, (int) $c['id']))) ?>">
                     <?= car_picture($c) ?>
-                    <span class="pick-cap"><span><strong><?= e($c['model']) ?></strong><small><?= e(implode(', ', array_filter([car_nickname($c), (string) (int) $c['year']]))) ?></small></span><span class="btn btn-primary btn-sm px-3">Choose</span></span>
+                    <span class="pick-cap"><span><strong><?= e($c['model']) ?></strong><small><?= e(implode(', ', array_filter([car_nickname($c), (string) (int) $c['year']]))) ?></small><?php if (!$price): ?><small><b class="pick-cost"><?= money_short($c['price']['total']) ?></b>, <?= number_format($c['price']['km']) ?> km<?= $c['price']['surcharge'] > 0 ? ', includes ' . e(date('l', strtotime($pickup))) . ' +' . (float) $c['price']['pct'] . '%' : '' ?></small><?php endif; ?><?php if ($places): ?><small>Pickup: <?= e(place_public($c['place_at'])) ?></small><?php endif; ?></span><span class="btn btn-primary btn-sm px-3">Choose</span></span>
                 </a>
             <?php endforeach; ?>
         </div>
@@ -152,6 +152,19 @@ require APP_ROOT . '/views/layout/header.php';
             </div>
             <?php endif; ?>
 
+            <?php if ($places): $here = place_listed($car['place_at']); ?>
+            <div class="part">
+                <h2 class="section-title">Pickup and return</h2>
+                <p class="mb-3">Collect the car at <strong><?= $here ? e($here['name']) : 'a place we tell you when we confirm' ?></strong><?= $here && $here['address'] !== '' ? ', ' . e($here['address']) : '' ?>.
+                    <?php if ($here && safe_link($here['maps_url']) !== ''): ?><a href="<?= e(safe_link($here['maps_url'])) ?>" target="_blank" rel="noopener">Open map</a><?php endif; ?></p>
+                <label class="form-label" for="return_place">Return the car to</label>
+                <select class="form-select<?= inv($fe, 'return_place') ?>" id="return_place" name="return_place">
+                    <?php foreach (locations() as $l): ?><option value="<?= e($l['name']) ?>" <?= place_same($l['name'], $form['return_place']) ? 'selected' : '' ?>><?= e($l['name'] . ($l['address'] !== '' ? ', ' . $l['address'] : '')) ?></option><?php endforeach; ?>
+                </select><?= fmsg($fe, 'return_place') ?>
+                <div class="form-text">Every place is free of charge.</div>
+            </div>
+            <?php endif; ?>
+
             <div class="part">
                 <h2 class="section-title">Payment</h2>
                 <div class="pay-options mb-3" role="radiogroup" aria-label="When to pay">
@@ -206,6 +219,7 @@ require APP_ROOT . '/views/layout/header.php';
                     <div class="small text-body-secondary mb-1"><?= e(format_range($pickup, $returnAt)) ?></div>
                     <div class="sum-row sum-more"><span>Length</span><span><?= e(hours_label($hours)) ?></span></div>
                     <div class="sum-row sum-more"><span>Distance included</span><span><?= number_format($price['km']) ?> km</span></div>
+                    <?php if ($places): ?><div class="sum-row sum-more"><span>Pickup</span><span class="text-end"><?= e(place_public($car['place_at'])) ?></span></div><?php endif; ?>
                     <?php if ($price['surcharge'] > 0): ?><div class="sum-row sum-more"><span><?= e(date('l', strtotime($pickup))) ?> +<?= (float) $price['pct'] ?>%</span><span><?= money($price['surcharge']) ?></span></div><?php endif; ?>
                     <div class="sum-row sum-total"><span>Total</span><strong><?= money_short($price['total']) ?></strong></div>
                     <a class="small" href="<?= e(url(trip_url($pickup, $hours))) ?>">Change car or time</a>

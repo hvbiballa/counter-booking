@@ -251,7 +251,8 @@ function customer_message(string $type, array $b): array
     $hi   = 'Hi ' . first_name($b['full_name']) . ',';
     $trip = message_trip($b);
     $id   = booking_code($b); // customers see the reference, not the running number
-    $addr = setting('business_address') !== '' ? "\nPickup at: " . setting('business_address') : '';
+    [$from, $to] = booking_places($b);
+    $addr = ($from !== '' ? "\nPickup at: " . place_text($from) : '') . ($to !== '' ? "\nReturn to: " . place_text($to) : '');
     $left = booking_balance($b);
     $part = $left > 0 && (float) $b['paid_amount'] > 0; // some of the price is paid
     switch ($type) {
@@ -268,7 +269,7 @@ function customer_message(string $type, array $b): array
         case 'return_reminder':
             return ['Reminder: return by ' . date('g:i A', strtotime($b['return_at'])),
                 "$hi\n\nPlease return " . $b['nickname'] . ' (' . $b['plate_no'] . ') by ' . date('g:i A, D j M', strtotime($b['return_at']))
-                . ".\nIf you need more time, contact us before then to extend."];
+                . ($to !== '' ? ', to ' . place_text($to) : '') . ".\nIf you need more time, contact us before then to extend."];
         case 'overdue':
             return ['Your rental is overdue',
                 "$hi\n\n" . $b['nickname'] . ' (' . $b['plate_no'] . ') was due back at ' . date('g:i A, D j M', strtotime($b['return_at']))

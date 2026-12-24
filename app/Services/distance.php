@@ -11,7 +11,7 @@ function booking_distance(array $b): array
     $estimated = false;
     if ($allow === null) {
         try {
-            $allow = calculate_price((int) $b['duration_hours'])['km_allowance'];
+            $allow = km_allowance((int) $b['duration_hours'], price_tiers(booking_price_group($b)));
             $estimated = true;
         } catch (Throwable $ex) {
             $allow = null;

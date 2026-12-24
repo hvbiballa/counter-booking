@@ -51,13 +51,15 @@ final class AvailabilityController
                     $conflicts = $car['status'] === 'active' ? car_conflicts((int) $car['id'], $pickup, $returnAt) : [];
                     $results[] = [
                         'car'       => $car,
+                        'price'     => $hours >= min_rental_hours(price_tiers((int) $car['price_group_id'])) ? calculate_price($hours, price_tiers((int) $car['price_group_id'])) : null,
+                        'place'     => locations_on() && $car['status'] === 'active' ? car_place_at((int) $car['id'], $pickup) : '',
                         'free'      => $car['status'] === 'active' && !$conflicts,
                         'conflicts' => $conflicts,
                         'close'     => $car['status'] === 'active' && !$conflicts ? gap_warnings((int) $car['id'], $pickup, $returnAt) : [],
                         'overdue'   => $car['status'] === 'active' ? car_overdue_booking((int) $car['id']) : null,
                     ];
                 }
-                $price = calculate_price($hours);
+                $price = prices_differ() ? null : calculate_price($hours, price_tiers(price_groups_in_use()[0]));
             }
         }
         $searchOk  = $checked && !$errors;

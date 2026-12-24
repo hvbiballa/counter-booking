@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_VERSION', '2.0.0');
+define('APP_VERSION', '2.1.0');
 
 $GLOBALS['config'] = $config = require APP_ROOT . '/config/config.php';
 define('STORAGE_ROOT', $config['storage']); // uploads and backups

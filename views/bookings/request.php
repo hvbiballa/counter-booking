@@ -24,6 +24,7 @@ require APP_ROOT . '/views/layout/header.php';
         <?= detail('Pickup', e(format_datetime($r['pickup_at']))) ?>
         <?= detail('Return', e(format_datetime($r['return_at']))) ?>
         <?= detail('Car', e($r['nickname']) . ' <span class="plate ms-1">' . e($r['plate_no']) . '</span>') ?>
+        <?php if (locations_on() && $r['pickup_place']): ?><?= detail('Pickup place', place_html($r['pickup_place'])) ?><?= detail('Drop-off place', place_html($r['return_place'] ?: $r['pickup_place'])) ?><?php endif; ?>
         <?= detail('Price', money($r['final_price'] ?? $r['quoted_price']) . ($r['promo_code'] ? ' <small class="text-body-secondary">with ' . e($r['promo_code']) . '</small>' : '')) ?>
         <?= detail('Payment', ($r['payment_status'] ?? '') === 'paid' ? '<span class="text-success">Paid</span>'
             : ($r['proof_file'] ? 'Paid early by DuitNow QR: <a href="' . e(upload_url($r['proof_file'])) . '" target="_blank" rel="noopener">screenshot</a> ' . e(format_dt_short($r['proof_at']))
@@ -85,9 +86,34 @@ require APP_ROOT . '/views/layout/header.php';
                 <label class="form-label" for="car_id">Car</label>
                 <select class="form-select mb-2" id="car_id" name="car_id">
                     <?php foreach ($freeCars as $c): ?>
-                        <option value="<?= (int) $c['id'] ?>" <?= (int) $c['id'] === (int) $r['car_id'] ? 'selected' : '' ?>><?= e($c['nickname'] . ' (' . $c['plate_no'] . ')') ?><?= (int) $c['id'] === (int) $r['car_id'] ? ' – requested' : '' ?><?= in_array((int) $c['id'], $closeCars, true) ? ' – inside the gap' : '' ?><?= isset($overdue[(int) $c['id']]) ? ' – NOT BACK YET (overdue)' : '' ?></option>
+                        <option value="<?= (int) $c['id'] ?>" data-price="<?= $groupOf[$c['id']] !== $askedGroup ? e(money($groupPrice[$groupOf[$c['id']]])) : '' ?>" <?= (int) $c['id'] === (int) (post('car_id') ?: $r['car_id']) ? 'selected' : '' ?>><?= e($c['nickname'] . ' (' . $c['plate_no'] . ')') ?><?= (int) $c['id'] === (int) $r['car_id'] ? ' – requested' : '' ?><?= in_array((int) $c['id'], $closeCars, true) ? ' – inside the gap' : '' ?><?= isset($overdue[(int) $c['id']]) ? ' – NOT BACK YET (overdue)' : '' ?></option>
                     <?php endforeach; ?>
                 </select>
+                <?php if (locations_on()): ?>
+                <div class="mb-2"><?= place_field('pickup_place', 'Pickup place', (string) $r['pickup_place'], 'Where the car is') ?></div>
+                <div class="mb-3"><?= place_field('return_place', 'Drop-off place', (string) $r['return_place'], 'Same as pickup') ?></div>
+                <?php endif; ?>
+                <?php if (array_diff($groupOf, [$askedGroup])): ?>
+                <fieldset id="carPriceBox" class="border rounded p-2 mb-2">
+                    <legend class="fs-6 fw-semibold mb-1">This car has other prices</legend>
+                    <div class="form-check"><input class="form-check-input" type="radio" name="car_price" id="cp_old" value="old"><label class="form-check-label" for="cp_old">Keep the requested car's price: <strong><?= money($groupPrice[$askedGroup]) ?></strong></label></div>
+                    <div class="form-check"><input class="form-check-input" type="radio" name="car_price" id="cp_new" value="new"><label class="form-check-label" for="cp_new">Use this car's price: <strong id="cpNew"></strong></label></div>
+                    <?php if ($r['promo_code']): ?><div class="form-text">Before promo <?= e($r['promo_code']) ?>.</div><?php endif; ?>
+                </fieldset>
+                <script>
+                (function () {
+                    const car = document.getElementById('car_id'), box = document.getElementById('carPriceBox');
+                    const sync = () => {
+                        const price = (car.selectedOptions[0] || { dataset: {} }).dataset.price || '';
+                        box.hidden = !price;
+                        document.getElementById('cpNew').textContent = price;
+                        box.querySelectorAll('input').forEach(i => { i.disabled = !price; i.required = !!price; });
+                    };
+                    car.addEventListener('change', sync);
+                    sync();
+                })();
+                </script>
+                <?php endif; ?>
                 <?php if ($closeCars): ?><div class="form-text mb-2">"Inside the gap" means less than <?= e(gap_label(rental_gap_minutes())) ?> to another rental of that car. You can still approve it.</div><?php endif; ?>
                 <?php if (!$carFree): ?><div class="form-text text-warning-emphasis mb-2">The requested car is no longer free; pick another one.</div><?php endif; ?>
                 <button class="btn btn-primary btn-lg w-100"><i class="bi bi-check2-circle" aria-hidden="true"></i>Approve and create booking</button>

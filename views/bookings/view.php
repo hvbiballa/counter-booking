@@ -56,6 +56,9 @@ require APP_ROOT . '/views/layout/header.php';
 <?php if ($deposit > 0 && in_array($b['status'], ['completed', 'cancelled', 'no_show'], true)): ?>
     <div class="alert alert-info"><i class="bi bi-safe" aria-hidden="true"></i> We still hold a deposit of <?= money($deposit) ?>. <a href="<?= e(url('payments/refund.php?booking_id=' . $id . '&for=deposit')) ?>">Return it</a><?= $balance + $chargesDue > 0 ? ', or use it for what is owed (see Price)' : '' ?>.</div>
 <?php endif; ?>
+<?php foreach ($moves as $m): ?>
+    <div class="alert alert-warning"><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= e($m) ?></div>
+<?php endforeach; ?>
 <?php if ($licenseWarning): ?>
     <div class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Driving licence expires on <?= e(format_date($b['license_expiry'])) ?>, before the return date.</div>
 <?php endif; ?>
@@ -77,6 +80,12 @@ require APP_ROOT . '/views/layout/header.php';
                 <div class="d"><?= e(date('D j M Y', strtotime($b['return_at']))) ?></div>
             </div>
         </div>
+        <?php if (locations_on() && $b['pickup_place']): ?>
+        <div class="row g-2 mt-1">
+            <?= detail('Pickup place', place_html($b['pickup_place'])) ?>
+            <?= detail($b['status'] === 'completed' ? 'Returned to' : 'Drop-off place', place_html($b['return_place'] ?: $b['pickup_place'])) ?>
+        </div>
+        <?php endif; ?>
         <hr>
         <div class="d-flex align-items-center gap-3">
             <?php if ($b['photo']): ?>
@@ -278,8 +287,8 @@ require APP_ROOT . '/views/layout/header.php';
                 <form method="post" action="<?= e(url('bookings/charges.php')) ?>" class="border-top pt-3 mt-2">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="extra_km"><input type="hidden" name="id" value="<?= $id ?>">
-                    <div class="small mb-2"><?= number_format($dist['over']) ?> km over the allowance: <?= e(extra_km_rule_text()) ?>.</div>
-                    <button class="btn btn-outline-danger w-100"><i class="bi bi-speedometer2" aria-hidden="true"></i>Add extra km charge of <?= money(extra_km_fee($dist['over'])) ?></button>
+                    <div class="small mb-2"><?= number_format($dist['over']) ?> km over the allowance: <?= e(extra_km_rule_text($rates)) ?>.</div>
+                    <button class="btn btn-outline-danger w-100"><i class="bi bi-speedometer2" aria-hidden="true"></i>Add extra km charge of <?= money(extra_km_fee($dist['over'], $rates)) ?></button>
                 </form>
             <?php endif; ?>
             <?php $lateOnFile = has_charge($id, 'late'); ?>
@@ -305,7 +314,7 @@ require APP_ROOT . '/views/layout/header.php';
                         <input class="form-control" type="number" id="late_hours" name="late_hours" min="1" max="720" step="any" inputmode="decimal" placeholder="e.g. 3"></div>
                     <div class="col-6" data-for="late" hidden><label class="form-label small">Amount</label>
                         <div class="form-control-plaintext fw-semibold" id="late_amount" aria-live="polite">–</div></div>
-                    <div class="col-12 small text-body-secondary" data-for="late" hidden><?= money(LATE_FEE_PER_HOUR) ?> for each full hour; part hours are not counted.<?= $lateOnFile ? ' <span class="text-danger">This booking already has a late return charge.</span>' : '' ?></div>
+                    <div class="col-12 small text-body-secondary" data-for="late" hidden><?= money($rates['late']) ?> for each full hour; part hours are not counted.<?= $lateOnFile ? ' <span class="text-danger">This booking already has a late return charge.</span>' : '' ?></div>
 
                     <!-- Other -->
                     <div class="col-12" data-for="other" hidden><label class="form-label small" for="charge_reason">Reason</label>
@@ -323,7 +332,7 @@ require APP_ROOT . '/views/layout/header.php';
                 const form = document.getElementById('chargeForm');
                 if (!form) return;
                 const type = form.querySelector('#charge_type');
-                const rate = <?= json_encode(LATE_FEE_PER_HOUR) ?>;
+                const rate = <?= (float) $rates['late'] ?>;
                 const required = { fine: ['fine_at', 'fine_location', 'charge_amount'], late: ['late_hours'], other: ['charge_reason', 'charge_amount'] };
                 const sync = () => {
                     const t = type.value;

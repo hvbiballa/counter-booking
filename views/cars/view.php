@@ -44,6 +44,8 @@ require APP_ROOT . '/views/layout/header.php';
             <div class="row g-2 flex-grow-1">
                 <?= detail('Model', e($car['model']) . ', ' . e($car['year']), 'col-12 col-sm-6') ?>
                 <?= detail('Current mileage', number_format((int) $car['current_mileage']) . ' km', 'col-12 col-sm-6') ?>
+                <?php if (count(price_groups()) > 1): ?><?= detail('Prices', e(price_groups()[$car['price_group_id']]['name']), 'col-12 col-sm-6') ?><?php endif; ?>
+                <?php if (locations_on()): ?><?= detail('Location now', e(car_place_now($car)), 'col-12 col-sm-6') ?><?php endif; ?>
                 <?= detail('Road tax until', $car['road_tax_expiry'] ? e(format_date($car['road_tax_expiry'])) : '<span class="text-body-secondary">Not set</span>', 'col-6') ?>
                 <?= detail('Insurance until', $car['insurance_expiry'] ? e(format_date($car['insurance_expiry'])) : '<span class="text-body-secondary">Not set</span>', 'col-6') ?>
             </div>

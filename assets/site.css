@@ -327,3 +327,7 @@ input[type=file].form-control { padding: .75rem; min-height: 0; background: var(
 .under-links a { min-height: 44px; display: inline-flex; align-items: center; }
 .site .card a.next-card, .site .next-card { border: 1px solid var(--brand-ui); }
 .pub-wrap a.small.d-inline-block, .pub-wrap .text-center > a { display: inline-block; padding: .6rem 0; }
+
+/* Step 2, cars with different prices */
+.pick-cap small { display: block; }
+.pick-cost { font-size: 1.1rem; color: var(--bs-body-color); }

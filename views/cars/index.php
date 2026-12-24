@@ -39,6 +39,7 @@ require APP_ROOT . '/views/layout/header.php';
                         <span class="plate"><?= e($c['plate_no']) ?></span>
                         <small class="text-body-secondary"><?= number_format((int) $c['current_mileage']) ?> km</small>
                     </div>
+                    <?php if (locations_on() && $c['status'] !== 'retired'): ?><div class="small text-body-secondary mt-1"><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= e(car_place_now($c)) ?></div><?php endif; ?>
                     <?php if ($c['status'] !== 'retired'): foreach (maintenance_alerts($maint[(int) $c['id']] ?? []) as $a): ?>
                         <div class="mt-2"><?= maintenance_badge($a) ?></div>
                     <?php endforeach; endif; ?>

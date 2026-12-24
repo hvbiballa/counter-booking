@@ -52,12 +52,27 @@ final class CarRepository
 
     public static function update(array $params): void
     {
-        q('UPDATE cars SET nickname = ?, plate_no = ?, model = ?, year = ?, photo = ?, starting_mileage = ?, current_mileage = ?, status = ?, road_tax_expiry = ?, insurance_expiry = ? WHERE id = ?', $params);
+        q('UPDATE cars SET nickname = ?, plate_no = ?, model = ?, year = ?, photo = ?, starting_mileage = ?, current_mileage = ?, status = ?, road_tax_expiry = ?, insurance_expiry = ?, price_group_id = ?, place = ? WHERE id = ?', $params);
     }
 
     public static function insert(array $params): void
     {
-        q('INSERT INTO cars (nickname, plate_no, model, year, photo, starting_mileage, current_mileage, status, road_tax_expiry, insurance_expiry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', $params);
+        q('INSERT INTO cars (nickname, plate_no, model, year, photo, starting_mileage, current_mileage, status, road_tax_expiry, insurance_expiry, price_group_id, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', $params);
+    }
+
+    public static function setPlace($place, $id): void
+    {
+        q('UPDATE cars SET place = ? WHERE id = ?', [$place, $id]);
+    }
+
+    public static function notRetiredGroups(): array
+    {
+        return q("SELECT id, nickname, plate_no, price_group_id FROM cars WHERE status <> 'retired' ORDER BY nickname")->fetchAll();
+    }
+
+    public static function setPriceGroup($groupId, $id): void
+    {
+        q('UPDATE cars SET price_group_id = ? WHERE id = ?', [$groupId, $id]);
     }
 
     public static function findName($id): mixed
@@ -87,7 +102,7 @@ final class CarRepository
 
     public static function forHomePage(): array
     {
-        return q("SELECT id, nickname, model, year, photo FROM cars WHERE status = 'active' ORDER BY photo IS NULL, model, nickname LIMIT 9")->fetchAll();
+        return q("SELECT id, nickname, model, year, photo, price_group_id FROM cars WHERE status = 'active' ORDER BY photo IS NULL, model, nickname LIMIT 9")->fetchAll();
     }
 
     public static function anyWithPhoto(): mixed

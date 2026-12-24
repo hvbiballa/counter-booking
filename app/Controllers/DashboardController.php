@@ -54,6 +54,7 @@ final class DashboardController
         // Things the automation can't do alone.
         $onlineWaiting = online_waiting_count();
         $chargesDue    = ChargeRepository::dueTotals();
+        $toMove        = cars_to_move();
         $yesterday     = date('Y-m-d', strtotime('-1 day'));
         $cashUnclosed  = cash_expected($yesterday) > 0 && !CashRepository::isClosed($yesterday);
         $cronLate      = is_admin() && (setting('cron_last_run') === '' || strtotime(setting('cron_last_run')) < time() - 3 * 3600);

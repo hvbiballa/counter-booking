@@ -788,7 +788,7 @@ h1, h2, h3 { font-weight: 700; }
 .set-item small { display: block; color: var(--muted); line-height: 1.35; }
 .set-icon { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--brand-tint); color: var(--brand-text); font-size: 1.15rem; }
 .set-state { flex: 0 0 auto; font-size: .85rem; font-weight: 600; color: var(--muted); } .set-state.ok { color: var(--ok-dark); } .set-state.warn { color: var(--amber-dark, #7a4d00); }
-.todo-chips { display: flex; flex-wrap: wrap; gap: .5rem; } .todo-chips a { display: inline-flex; align-items: center; min-height: 40px; padding: .3rem .85rem; border: 1px solid #aab2b9; border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 500; font-size: .94rem; } .todo-chips a:hover { background: var(--brand-tint); border-color: var(--brand-text); }
+.todo-chips { display: flex; flex-wrap: wrap; gap: .5rem; } .todo-chips a { display: inline-flex; align-items: center; min-height: 40px; padding: .3rem .85rem; border: 1px solid #aab2b9; border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 500; font-size: .94rem; } .todo-chips a.active, .todo-chips a:hover { background: var(--brand-tint); border-color: var(--brand-text); }
 .set-nav { display: none; }
 .set-body { max-width: 640px; }
 .set-body legend.section-title { float: none; }

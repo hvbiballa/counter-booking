@@ -34,11 +34,14 @@ final class CheckinController
         $returnedRaw = date('Y-m-d\TH:i');
         $minPhotos   = setting_int('photos_min_return');
         $lateAuto    = setting_on('late_fee_auto');
+        $rates       = booking_rates($b);
+        $place       = locations_on() ? ($b['return_place'] ?: $b['pickup_place'] ?: place_default()) : '';
 
         if (is_post()) {
             $mileage  = post('mileage_return');
             $rating   = post('rating');
             $comments = post('comments');
+            $place    = locations_on() ? (post_place('return_place') ?: $place) : '';
             $tags     = posted_tags(booking_tag_keys('return'));
             $km       = to_uint($mileage);
             // When the car actually came back (staff may record it a bit later).
@@ -75,6 +78,10 @@ final class CheckinController
                 $ok = BookingRepository::complete($km, $stars, $comments !== '' ? $comments : null, $returnedAt, $id);
                 if ($ok) {
                     CarRepository::raiseMileage($km, $b['car_id']);
+                    if ($place !== '') { // the car is now where it was dropped off
+                        BookingRepository::setColumn('return_place', $place, $id);
+                        CarRepository::setPlace($place, $b['car_id']);
+                    }
                     save_booking_tags($id, $tags, booking_tag_keys('return'), (int) current_user()['id']);
                     // Late return (if on in Settings) and extra-km fees.
                     $fees = auto_charges($b, $returnedAt, $km - (int) $b['mileage_pickup']);
@@ -96,8 +103,11 @@ final class CheckinController
                     log_activity('booking.checkin', 'Car returned for #' . $id . ' (' . $b['full_name'] . ', ' . $b['nickname'] . '): '
                         . number_format($d['km']) . ' km, ' . number_format($d['avg'], 1) . ' km/h'
                         . ($d['over'] !== null && $d['over'] > 0 ? ', over allowance by ' . number_format($d['over']) . ' km' : '')
-                        . ($tags ? '. Marked: ' . tag_labels($tags) : ''), 'booking', $id);
+                        . ($place !== '' ? ', left at ' . $place : '') . ($tags ? '. Marked: ' . tag_labels($tags) : ''), 'booking', $id);
                     flash('success', 'Car returned. Booking completed.');
+                    foreach ($place !== '' ? place_warnings(['return_place' => $place, 'status' => 'ongoing'] + $b) : [] as $m) {
+                        flash('warning', $m);
+                    }
                     if ($d['over'] !== null && $d['over'] > 0) {
                         flash('warning', 'Distance driven is ' . number_format($d['over']) . ' km over the allowance of ' . number_format($d['allowance']) . ' km.');
                     }
