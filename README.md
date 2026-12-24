@@ -163,3 +163,6 @@ Takes about 15 seconds. Run it after every change and before uploading. The test
 - Security: CSRF tokens on all forms, prepared statements, hashed passwords, uploads checked by file content, and `.htaccess` blocks web access to private folders.
   - The local PHP server ignores `.htaccess`. That's fine on your PC, and Apache on cPanel enforces it.
 - Bootstrap, the icons and the fonts are stored in `assets/vendor`, so pages don't depend on a CDN.
+
+## License
+[MIT](LICENSE). Bootstrap, the icons, the fonts and the QR code script in `assets/vendor` keep their own licenses.
